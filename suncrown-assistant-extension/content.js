@@ -5,6 +5,12 @@
   const HIDDEN_KEY = 'sca_panel_hidden_v1';
   const STOCK_FIELDS = { wood: 'woodFloor', stone: 'stoneFloor' };
   const RESOURCE_NAMES = { gem: '宝石', crate: '木箱', chest: '金宝箱', wood: '木材', stone: '石头', other: '其他资源' };
+  const HIDDEN_NOTICE = '游戏标签页已切到后台，托管已暂停';
+  const FOREGROUND_NOTICES = {
+    tab: HIDDEN_NOTICE,
+    window: 'Chrome 窗口已离开前台，托管已暂停',
+    unknown: '无法核实 Chrome 前台状态，托管已暂停'
+  };
 
   // 固定任务。旧版存档继续保留开关、间隔和修墙阈值。
   const DEFAULT_TASKS = [
@@ -139,6 +145,9 @@
   let tasks = [];
   let running = false;
   let pauseNotice = '';
+  let foregroundTimer = null;
+  let foregroundGeneration = 0;
+  let foregroundVerified = false;
   const timers = new Map();
   const stats = new Map();
   const gatherCounts = new Map();
@@ -227,13 +236,13 @@
         setRunning(false, '已手动接管，托管已暂停');
       }
     }, true);
-    const pauseBackground = () => {
-      if (running) setRunning(false, '游戏页面已离开前台，托管已暂停');
-    };
-    window.addEventListener('blur', pauseBackground);
-    window.addEventListener('pagehide', pauseBackground);
+    window.addEventListener('blur', verifyForegroundOnBlur);
+    window.addEventListener('focus', resetForegroundCheck);
+    window.addEventListener('pagehide', () => {
+      if (running) setRunning(false, '游戏页面已退出，托管已暂停');
+    });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) pauseBackground();
+      if (running && document.hidden) pauseIfBlocked();
     });
     window.addEventListener('offline', () => {
       if (running) setRunning(false, '浏览器已离线，托管已暂停');
@@ -476,6 +485,7 @@
   }
 
   function setRunning(next, notice = '') {
+    resetForegroundCheck();
     pauseNotice = next ? automationBlockReason() : notice;
     running = next && !pauseNotice;
     if (running) {
@@ -483,6 +493,7 @@
       startAll();
       // 游戏将账号接管和登录校验等浮层挂在 body 上。
       gameNoticeObserver.observe(document.body, { childList: true });
+      if (!document.hasFocus()) verifyForegroundOnBlur();
     } else {
       gameNoticeObserver.disconnect();
       stopAll();
@@ -528,7 +539,6 @@
 
   function automationBlockReason() {
     if (!contextAlive()) return '扩展已重载，请刷新游戏页面';
-    if (document.hidden || !document.hasFocus()) return '游戏页面已离开前台，托管已暂停';
     if (!navigator.onLine) return '浏览器已离线，托管已暂停';
     if (hasVisibleNotice('.takeover .tk-card')) {
       return '游戏提示账号在另一设备使用，托管已暂停';
@@ -537,6 +547,7 @@
       return '游戏显示登录或真人验证，托管已暂停';
     }
     if (hasVisibleNotice('[role="alertdialog"]')) return '游戏有待处理的提醒，托管已暂停';
+    if (document.hidden) return HIDDEN_NOTICE;
     return '';
   }
 
@@ -544,6 +555,43 @@
     const reason = automationBlockReason();
     if (reason) setRunning(false, reason);
     return Boolean(reason);
+  }
+
+  function resetForegroundCheck() {
+    clearTimeout(foregroundTimer);
+    foregroundTimer = null;
+    foregroundGeneration++;
+    foregroundVerified = false;
+  }
+
+  function verifyForegroundOnBlur() {
+    if (!running || pauseIfBlocked()) return;
+    resetForegroundCheck();
+    setMoveKeys();
+    releaseAllKeys();
+    foregroundTimer = setTimeout(checkBrowserForeground, 250);
+  }
+
+  function checkBrowserForeground() {
+    if (!running || document.hasFocus() || pauseIfBlocked()) {
+      resetForegroundCheck();
+      return;
+    }
+    const generation = ++foregroundGeneration;
+    const finish = (state) => {
+      if (generation !== foregroundGeneration) return;
+      resetForegroundCheck();
+      if (!running || document.hasFocus() || pauseIfBlocked()) return;
+      if (state !== 'foreground') {
+        setRunning(false, FOREGROUND_NOTICES[state] || FOREGROUND_NOTICES.unknown);
+        return;
+      }
+      // 键盘焦点仍在浏览器界面时，继续核对整个窗口，避免切到其他应用后漏停。
+      foregroundVerified = true;
+      foregroundTimer = setTimeout(checkBrowserForeground, 800);
+    };
+    foregroundTimer = setTimeout(() => finish('unknown'), 1500);
+    chrome.runtime.sendMessage({ type: 'CHECK_GAME_FOREGROUND' }).then(finish, () => finish('unknown'));
   }
 
   function schedule(task, initialDelay) {
@@ -554,6 +602,11 @@
       if (!running) return;
       const current = tasks.find((t) => t.id === task.id);
       if (pauseIfBlocked() || !current || !current.enabled) return;
+      if (!document.hasFocus() && !foregroundVerified) {
+        if (foregroundTimer === null) verifyForegroundOnBlur();
+        schedule(current);
+        return;
+      }
       try {
         if (current.type === 'miner') performMiner(current);
         else if (current.type === 'gather') performGather(current);
@@ -1540,7 +1593,7 @@
       const title = getText(sheet.querySelector('.m-stitle'));
       if (!confirmation || !insideCity() || getText(sheet.querySelector('.m-ssub')) !== next ||
           !/^(老家升到 \d+ 级|Upgrade home to Lv \d+|ترقية البيت إلى المستوى \d+)$/i.test(title) ||
-          pauseIfBlocked()) {
+          pauseIfBlocked() || (!document.hasFocus() && !foregroundVerified)) {
         logDiag(task, 'skip', '请检查游戏中的升级确认');
         return false;
       }

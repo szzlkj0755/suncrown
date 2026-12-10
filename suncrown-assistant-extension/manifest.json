@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Suncrown 辅助面板",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "description": "为 suncrown.tapegame.org 提供页面内定时点击与条件触发辅助。",
   "permissions": ["activeTab", "storage"],
   "host_permissions": ["https://suncrown.tapegame.org/*"],
+  "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
       "matches": ["https://suncrown.tapegame.org/*"],
