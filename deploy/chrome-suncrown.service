@@ -1,0 +1,12 @@
+[Unit]
+Description=Suncrown Chrome with assistant extension
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/home/ubuntu/start-chrome-suncrown.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

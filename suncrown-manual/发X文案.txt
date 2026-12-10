@@ -1,0 +1,72 @@
+【个人口吻版 · 中文】
+
+玩 Suncrown 玩到后面，修墙、派矿工、晚上按空格这些操作实在太机械了，就自己写了个浏览器面板省点手。
+
+现在里面就固定三个东西，没别的：
+- 围墙低于 60% 才修，不瞎点
+- 天一黑帮忙按住空格，天亮松开
+- 看到「派矿工采集」就按一下 K
+
+每项前面有独立开关，想只用其中一个也行；工具栏有全选 / 全清除，一键开关全部。点选目标、自动识别那些花活都砍了，越用越觉得没必要。
+
+还有个心得：武器尽量选远程。翻了下游戏数据，近战只能打 2~3.6 米，弓弩法杖能打 11~16 米。英雄不会自己走位，站远点怪还没近身就死了，主角少挨打、墙也少修。弩最远 16 米，前期有弓就够用。
+
+中间踩了个挺烦的坑：切出去干点别的再回来，面板看着在跑，其实早就不动了。查了下是游戏在窗口失焦时会清掉自己的按键状态，我这边还傻傻以为空格一直按着。现在加了自动重同步，切回来最多一秒就恢复，不用再手动停了开、开了停。
+
+后来又补了两个用着顺手的东西：一是多开标签页时状态会同步，弹窗能一次控制全部；二是面板里加了「诊断」，没动作会直接告诉你原因——按钮没亮、文本没匹配、数值没达标，不用再猜。
+
+Chrome / Edge 都能用，扩展目录直接加载就行。图里是界面和用法。
+
+（自己的号自己负责，别把间隔调太狠。）
+
+#Chrome扩展 #折腾记录 #WebDev
+
+
+【Personal tone · English】
+
+Got tired of the same three clicks in Suncrown — repairing walls, sending miners, holding space at night — so I wrote a little browser panel to save myself the typing.
+
+It does exactly three things now:
+- repairs the wall only when it drops below 60%
+- holds Space when night falls, releases it at dawn
+- taps K when the miners are ready to go
+
+Each has its own toggle, plus Select All / Clear All in the toolbar. Cut the target picker and auto-detect stuff — turned out I never needed them.
+
+One thing I learned: pick a ranged weapon. Dug into the game data — melee only hits within 2~3.6m, while bows/crossbows/staffs reach 11~16m. The hero never repositions itself, so standing further back means enemies die before they get close, with less damage taken and fewer wall repairs. Crossbow reaches farthest at 16m, but any bow is fine early on.
+
+The annoying part was this: every time I switched tabs and came back, the panel looked like it was still running but nothing happened. Turns out the game clears its own key state on blur, while my panel still thought Space was held down. Fixed it with auto re-sync — now it recovers within a second instead of making me stop and restart.
+
+Also added two quality-of-life things: state now syncs across tabs (the popup controls them all at once), and there's a Diagnostics view that tells you exactly why a task skipped — button disabled, text mismatch, threshold not met — no more guessing.
+
+Works on Chrome / Edge. Load the unpacked folder and you're set.
+
+(Your account, your call — and don't set the interval too low.)
+
+#ChromeExtension #SideProject #WebDev
+
+
+【改动说明 · 为了发布更安全】
+
+1. 去掉了 #Suncrown 标签：用游戏名做话题标签，等于主动把推文送到游戏方的搜索里。
+2. "挂机"全部换成中性说法（省点手 / 帮忙按住 / 武器尽量选远程）：挂机 + 自动化工具的组合最容易被举报，改成描述具体动作更安全。
+3. 删掉"自动化"三个字和"账号风险自负"这种正式免责措辞，改成"（自己的号自己负责）"——表达同样的意思，但不自我定性为"自动化工具"。
+4. 英文版去掉 AFK、automation、use at your own risk 这类词。
+5. "自动战斗"从未出现在文案里，继续保持——这是最容易被认定"绕过付费功能"的说法。
+
+
+【为什么这样写更像个人】
+
+1. 第一人称开场，先说"我为什么做"，而不是"这是什么产品"。
+2. 讲一个具体的踩坑过程（切窗口回来不动），比堆功能参数更像真人分享；这也是整条推最有记忆点的部分。
+3. 少用"开箱即用 / 强大 / 高效 / 一键"这类宣传词，用"就三个东西""挺烦的坑"这种口语。
+4. 句子短一点，括号当顺口补充用，像聊天不像说明书。
+5. 风险提示放在结尾括号里，语气轻一点，比正式免责声明自然。
+6. 标签别堆太多，2~3 个够；#折腾记录 这类比 #Automation 更像个人账号。
+
+配图建议：1-cover + 2-features + 5-tips + 4-stability 四张图，安装步骤那张可省——真人发推很少把说明书全文贴出来。武器技巧这张图有具体数字，也是个人经验分享的好素材。
+
+
+【发布顺序】
+1-cover.png → 2-features.png → 5-tips.png → 4-stability.png（四图版，推荐个人口吻）
+若要完整教程，再加 3-install.png 放第三张。

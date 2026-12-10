@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>给 Suncrown 写了个小面板 · 随手记</title>
+<style>
+  :root { --bg:#faf9f6; --ink:#2c3038; --muted:#6b7280; --green:#0e8f66; --line:#e8e5df; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font-family:"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;
+         font-size:16px; line-height:1.9; }
+  .post { max-width:660px; margin:0 auto; padding:64px 24px 100px; }
+  .kicker { font-size:13px; color:var(--muted); letter-spacing:1px; margin-bottom:14px; }
+  h1 { font-size:34px; line-height:1.4; margin:0 0 10px; font-weight:800; letter-spacing:-.5px; }
+  h1 em { color:var(--green); font-style:normal; }
+  .byline { color:#9aa0a8; font-size:14px; margin-bottom:44px; }
+  p { margin:18px 0; }
+  a { color:var(--green); }
+  figure { margin:30px 0; }
+  figure img { width:100%; border-radius:12px; display:block; box-shadow:0 4px 18px rgba(0,0,0,.08); }
+  figcaption { color:#9aa0a8; font-size:13px; margin-top:9px; text-align:center; }
+  .aside { background:#fff; border:1px solid var(--line); border-radius:12px;
+           padding:16px 20px; margin:26px 0; font-size:15px; color:#4b5563; }
+  .aside b { color:var(--ink); }
+  .mini { font-size:15px; color:#4b5563; }
+  .mini b { color:var(--ink); }
+  .end { margin-top:56px; padding-top:26px; border-top:1px solid var(--line);
+         color:#9aa0a8; font-size:14px; }
+</style>
+</head>
+<body>
+<div class="post">
+  <div class="kicker">随手记 · 一个浏览器小插件</div>
+  <h1>玩 <em>Suncrown</em> 玩到后面，手有点累，<br>就自己写了个面板</h1>
+  <div class="byline">写于一个还在纠结要不要发出来的下午</div>
+
+  <p>这游戏的日常操作太机械了——修墙、派矿工、晚上按空格，重复到闭着眼都能做。于是给自己写了个浏览器扩展，挂在页面右侧，把这些活接过去。</p>
+
+  <figure>
+    <img src="images/1-cover.png" alt="面板界面">
+    <figcaption>界面大概长这样</figcaption>
+  </figure>
+
+  <p>现在里面就固定三个东西，没别的花活：</p>
+  <p>🛡️ <b>智能修墙</b>——围墙低于 60% 才点修复，满血时不动，不浪费操作。<br>
+     🌙 <b>黑夜按空格</b>——天一黑帮忙按住空格打怪采集，天亮自己松开。<br>
+     ⛏️ <b>矿工按 K</b>——按钮显示「派矿工采集」时按一下，变「召回矿工」就不再按。</p>
+
+  <figure>
+    <img src="images/2-features.png" alt="三个功能">
+    <figcaption>每个功能前面都有独立开关，想只用其中一个也行</figcaption>
+  </figure>
+
+  <p>每项前面都能单独开关，工具栏还有「全选 / 全清除」，一键开关全部。间隔都能自己调，修墙的阈值也能改。之前做过点选目标、自动识别那些，后来越用越觉得没必要，干脆全砍了，就留这三个。</p>
+
+  <p>顺带一个心得：<b>挂机尽量用远程武器。</b>翻了下游戏数据，近战只能打 2~3.6 米，弓弩法杖能打 11~16 米。英雄不会自己走位，站远点怪还没近身就死了，主角少挨打、墙也少修。弩最远 16 米，前期有弓就够用。</p>
+
+  <figure>
+    <img src="images/5-tips.png" alt="武器射程对比">
+    <figcaption>近战和远程的射程差了 4~7 倍</figcaption>
+  </figure>
+
+  <p>要用也很简单。浏览器打开 <code>chrome://extensions</code>，开「开发者模式」，加载已解压的扩展程序，选扩展目录就行。打开游戏页登录，右侧面板就出来了，勾上要用的功能，点「开始托管」。</p>
+
+  <figure>
+    <img src="images/3-install.png" alt="安装步骤">
+    <figcaption>步骤就这几步</figcaption>
+  </figure>
+
+  <div class="aside">
+    <b>小提醒：</b>改了代码发现没生效，多半是页面还跑着旧脚本。扩展页点「重新加载」，游戏页再按一次 Ctrl + F5，就好了。
+  </div>
+
+  <p class="mini">另外顺手加了两个用着舒服的东西：一是多开标签页时状态会同步，弹窗能一次控制全部；二是面板里有个「诊断」，功能没动作会直接告诉你为什么——按钮没亮、文本没匹配、数值没达标，不用自己猜。</p>
+
+  <figure>
+    <img src="images/4-stability.png" alt="稳定性">
+    <figcaption>以及一些稳定性上的处理</figcaption>
+  </figure>
+
+  <p class="mini">快捷键 <b>Alt + Shift + S</b> 可以显示/隐藏面板。不想要它挡着就按一下。Chrome / Edge 都能用。</p>
+
+  <div class="aside">
+    ⚠️ 老规矩：这类工具可能违反游戏规则，账号风险自己担。建议只当学习研究或个人娱乐用，间隔别调太狠。
+  </div>
+
+  <div class="end">就这些。写着玩的，有需要的自己拿去改。 #折腾记录</div>
+</div>
+</body>
+</html>

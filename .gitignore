@@ -1,0 +1,24 @@
+# AI 工作区数据与记忆（非项目产物）
+.workbuddy-ai/
+
+# 临时分析/调试脚本
+_*.js
+*.tmp
+*.temp
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.idea/
+.vscode/
+
+# Python / Node
+__pycache__/
+*.pyc
+node_modules/
+
+# 浏览器与服务器运行时数据
+*.log
+chrome-profile/

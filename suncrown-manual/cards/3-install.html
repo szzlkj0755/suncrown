@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../style.css">
+<style>
+  .steps { display:grid; grid-template-columns:1fr 1fr; gap:18px 22px; margin-top:32px; }
+  .s { display:flex; gap:18px; align-items:flex-start; border:1px solid rgba(30,60,100,.13); border-radius:14px; padding:20px 22px; background:rgba(255,255,255,.85); box-shadow: 0 6px 18px rgba(30,55,90,.05); }
+  .s .n { width:42px; height:42px; flex:none; border-radius:10px; background:rgba(16,143,102,.1); color:#0e8f66; display:flex; align-items:center; justify-content:center; font-size:21px; font-weight:800; }
+  .s h3 { font-size:21px; color:#16243a; }
+  .s p { font-size:16px; color:#52647c; line-height:1.65; margin-top:8px; }
+  .s code { color:#0e8f66; font-family:Consolas,monospace; font-size:15px; font-weight:700; }
+  .hot { margin-top:26px; border:1px solid rgba(70,110,220,.28); background:rgba(70,110,220,.07); border-radius:12px; padding:16px 20px; font-size:16px; color:#40588a; line-height:1.7; }
+  .hot b { color:#2c4a9c; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="sec-title">四步开始托管</div>
+  <div class="sec-desc">整个流程都在浏览器里完成，不需要修改游戏文件</div>
+  <div class="steps">
+    <div class="s"><div class="n">1</div><div><h3>安装扩展</h3><p>浏览器打开 <code>chrome://extensions</code>，开启「开发者模式」→「加载已解压的扩展程序」，选择扩展目录。</p></div></div>
+    <div class="s"><div class="n">2</div><div><h3>打开游戏页</h3><p>登录游戏并进入主界面，右侧会出现可拖动的「Suncrown 辅助面板」。</p></div></div>
+    <div class="s"><div class="n">3</div><div><h3>选择功能</h3><p>三个功能已内置，勾选要用的开关即可；「全选 / 全清除」可一次开关全部。</p></div></div>
+    <div class="s"><div class="n">4</div><div><h3>开始托管</h3><p>点「开始托管」即可运行。用 <code>Alt + Shift + S</code> 显示或隐藏面板，右上角可折叠。</p></div></div>
+  </div>
+  <div class="hot"><b>改了代码后不生效？</b> 需要两步：在扩展页点「重新加载」，再到游戏页按 <b>Ctrl + F5</b> 强制刷新。内容脚本只在页面加载时注入，只重载扩展，旧页面仍跑旧代码。</div>
+  <div class="footer"><span class="brand">SUNCROWN · 安装与使用</span><span class="badge">支持 Chrome / Edge</span></div>
+</div>
+</body>
+</html>

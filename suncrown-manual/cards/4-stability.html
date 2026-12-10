@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../style.css">
+<style>
+  .list { margin-top:30px; display:flex; flex-direction:column; gap:14px; }
+  .row { display:flex; gap:16px; align-items:flex-start; font-size:17px; line-height:1.65; color:#52647c; }
+  .row .ok { color:#0e8f66; font-weight:800; flex:none; }
+  .row b { color:#16243a; }
+  .checkbar { display:flex; gap:12px; margin-top:26px; }
+  .checkbar div { flex:1; border:1px solid rgba(16,143,102,.24); background:rgba(16,143,102,.06); border-radius:10px; padding:13px 16px; font-size:15px; color:#356b5a; }
+  .checkbar b { color:#0e8f66; margin-right:6px; }
+  .note { margin-top:22px; border:1px solid rgba(220,150,30,.3); background:rgba(245,170,50,.09); border-radius:14px; padding:22px 26px; }
+  .note h3 { font-size:21px; color:#a4680f; }
+  .note p { font-size:16px; color:#7d6647; line-height:1.75; margin-top:10px; }
+  .ver { position:absolute; right:62px; top:56px; font-size:15px; color:#0e8f66; border:1px solid rgba(16,143,102,.35); background:rgba(16,143,102,.06); padding:7px 14px; border-radius:999px; font-weight:800; }
+</style>
+</head>
+<body>
+<div class="card">
+  <span class="ver">v0.6.1 更新</span>
+  <div class="sec-title">稳定性与注意事项</div>
+  <div class="sec-desc">从「无响应」到「能自愈」，再到「看得懂为什么」</div>
+  <div class="list">
+    <div class="row"><span class="ok">01</span><span><b>失焦自动恢复。</b>窗口失焦或标签页隐藏时游戏会清空按键状态；面板同步清理并定期补发，入夜攻击不再卡住。</span></div>
+    <div class="row"><span class="ok">02</span><span><b>多标签页同步。</b>任一标签页开始 / 停止托管，其他游戏标签页自动跟随；弹窗也能一次控制全部。</span></div>
+    <div class="row"><span class="ok">03</span><span><b>诊断日志。</b>点面板「诊断」，可看到每个任务是执行了还是跳过，以及具体原因——按钮不可用、文本不匹配、数值不达标一目了然。</span></div>
+  </div>
+  <div class="checkbar">
+    <div><b>✓</b>面板标题显示 v0.6.1</div>
+    <div><b>✓</b>扩展页已点「重新加载」</div>
+    <div><b>✓</b>游戏页已 Ctrl + F5</div>
+  </div>
+  <div class="note">
+    <h3>⚠️ 使用前请了解</h3>
+    <p>这类工具可能违反游戏服务条款，账号风险请自行评估。建议仅作学习研究或个人娱乐使用，间隔时间不要设太短，避免异常请求。</p>
+  </div>
+  <div class="footer"><span class="brand">SUNCROWN · 稳定与风险</span><span class="badge">请自行评估</span></div>
+</div>
+</body>
+</html>
