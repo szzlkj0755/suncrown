@@ -5,7 +5,7 @@
   const RUN_KEY = 'sca_running_v1';
   const HIDDEN_KEY = 'sca_panel_hidden_v1';
 
-  // 三个固定任务。旧版本里的点选目标 / 自动识别 / 快捷添加 / 走位寻路全部移除。
+  // 固定任务。旧版存档继续保留开关、间隔和修墙阈值。
   const DEFAULT_TASKS = [
     {
       id: 'repair',
@@ -23,28 +23,97 @@
     {
       id: 'night',
       name: '黑夜按空格',
-      desc: '天黑时按住空格攻击，天亮自动松开',
+      desc: '黄昏和黑夜按住空格攻击，天亮自动松开',
       enabled: true,
       interval: 500,
       type: 'key',
-      mode: 'hold',
       key: ' ',
-      pageHas: '黑夜|天快黑了',
       icon: '🌙'
     },
     {
       id: 'miner',
-      name: '矿工按 K',
-      desc: '出现「派矿工采集」时按一次 K',
+      name: '矿工采集',
+      desc: '有矿工待派时优先回城，确认矿工开始采集后继续走位',
       enabled: true,
-      interval: 1500,
-      type: 'key',
-      mode: 'tap',
-      key: 'k',
-      pageHas: '派矿工采集',
+      interval: 1200,
+      type: 'miner',
       icon: '⛏️'
+    },
+    {
+      id: 'gather',
+      name: '白天自动采集',
+      desc: '白天寻找资源，受阻时绕行或换目标，黄昏回城（默认关闭）',
+      enabled: false,
+      interval: 300,
+      type: 'gather',
+      icon: '🌲'
+    },
+    {
+      id: 'popup',
+      name: '自动点弹窗',
+      desc: '出现「知道了 / 关闭 / 好的」这类提示时自动点掉',
+      enabled: true,
+      interval: 900,
+      type: 'popup',
+      icon: '🪟'
     }
   ];
+
+  // 走位任务的内部状态（不持久化）
+  const gatherState = {
+    target: null,
+    targetSince: 0,
+    blacklist: new WeakMap(),
+    probeUntil: 0,
+    probeCount: 0,
+    anchor: null,
+    stuckCount: 0,
+    detourUntil: 0,
+    detourKeys: null,
+    sweepIndex: -1,
+    sweepUntil: 0,
+    stepUntil: 0,
+    lastProgressAt: 0,
+    pips: null,
+    spaceHeld: false,
+    mode: null,
+    fence: 0,
+    exitUntil: 0,
+    returnAnchor: null,
+    returnSide: 0,
+    returnAligned: false,
+    slideUntil: 0,
+    slideDir: 'a'
+  };
+
+  // 只在矿工按钮确认状态后计数。
+  const minerState = {
+    walking: false,
+    lastPress: 0,
+    pressCount: 0,
+    giveUpUntil: 0
+  };
+
+  // 弹窗自动点击的节流
+  const popupState = { lastClick: 0 };
+
+  // 扩展重载后，旧页面的 content script 仍在跑但上下文已失效；此时直接停手，避免报错
+  function contextAlive() {
+    try {
+      return !!chrome.runtime && !!chrome.runtime.id;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function rand(min, max) {
+    return min + Math.random() * (max - min);
+  }
+
+  function jitter(ms, pct) {
+    const p = pct == null ? 0.28 : pct;
+    return Math.max(100, Math.round(ms * (1 + (Math.random() * 2 - 1) * p)));
+  }
 
   const DIAG_MAX = 20;
   let tasks = [];
@@ -53,6 +122,8 @@
   const stats = new Map();
   const heldKeys = new Set();
   const lastKeyPress = new Map();
+  let movementTimer = null;
+  let movementRequested = false;
   const diagLog = [];
   const diagLast = new Map();
   let condReason = '';
@@ -156,11 +227,11 @@
     lastKeyPress.clear();
   }
 
-  // 把旧版存档合并成固定三任务；只保留开关、间隔、修墙阈值这三项用户设置
-  function loadTasks(saved) {    const old = Array.isArray(saved) ? saved : [];
+  function loadTasks(saved) {
+    const old = Array.isArray(saved) ? saved : [];
     return DEFAULT_TASKS.map((def) => {
       const prev = old.find((t) => t && t.id === def.id) ||
-        old.find((t) => t && (t.name === def.name || t.name === '防守·智能修墙'));
+        old.find((t) => t && (t.name === def.name || (def.id === 'repair' && t.name === '防守·智能修墙')));
       const task = Object.assign({}, def);
       if (prev) {
         if (typeof prev.enabled === 'boolean') task.enabled = prev.enabled;
@@ -177,7 +248,7 @@
     panel.innerHTML =
       '<div class="sca-head">' +
         '<span class="sca-dot"></span>' +
-        '<span class="sca-title">Suncrown 面板 v0.6.1</span>' +
+        '<span class="sca-title">Suncrown 面板 v' + esc(chrome.runtime.getManifest().version) + '</span>' +
         '<button class="sca-icon-btn" data-act="collapse" title="折叠/展开">−</button>' +
         '<button class="sca-icon-btn" data-act="hide" title="隐藏面板（Alt+Shift+S 重新显示）">×</button>' +
       '</div>' +
@@ -234,7 +305,7 @@
     }
     saveTasks();
     render();
-    toast(enabled ? '已全选三个功能' : '已全部取消');
+    toast(enabled ? '已全选所有功能' : '已全部取消');
   }
 
   function onTaskChange(e) {
@@ -248,8 +319,15 @@
       task.enabled = el.checked;
       card.classList.toggle('sca-off', !task.enabled);
       if (running) {
-        if (task.enabled) schedule(task);
-        else stopTimer(task.id);
+        if (task.enabled) {
+          if (task.id === 'gather') stopMinerWalk();
+          schedule(task);
+        } else {
+          stopTimer(task.id);
+          if (task.id === 'gather') stopGather();
+          if (task.id === 'miner') stopMinerWalk();
+          if (task.id === 'night' && !gatherState.spaceHeld) releaseKey(' ');
+        }
       }
     } else if (el.classList.contains('sca-interval')) {
       const n = parseInt(el.value, 10);
@@ -284,7 +362,7 @@
         '<div class="sca-task-desc">' + esc(task.desc) + '</div>' +
         '<div class="sca-task-state">' +
           '<span class="sca-state">' + esc(stateLabel(s.kind)) + '</span>' +
-          '<span class="sca-count">点击 ' + s.count + '</span>' +
+          '<span class="sca-count">' + countPrefix(task.type) + s.count + '</span>' +
           '<span class="sca-last">' + (s.last ? esc(timeStr(s.last)) : '—') + '</span>' +
         '</div>' +
         '<div class="sca-task-opts">' +
@@ -295,6 +373,13 @@
         '</div>' +
       '</div>'
     );
+  }
+
+  function countPrefix(type) {
+    if (type === 'gather') return '进度确认 ';
+    if (type === 'popup') return '关闭 ';
+    if (type === 'miner') return '派出 ';
+    return '点击 ';
   }
 
   function stateLabel(kind) {
@@ -320,7 +405,10 @@
       stateEl.textContent = stateLabel(s.kind);
       stateEl.className = 'sca-state sca-state-' + (s.kind || 'idle');
     }
-    if (countEl) countEl.textContent = '点击 ' + s.count;
+    if (countEl) {
+      const t = tasks.find((x) => x.id === id);
+      countEl.textContent = countPrefix(t && t.type) + s.count;
+    }
     if (lastEl) lastEl.textContent = s.last ? timeStr(s.last) : '—';
     const task = tasks.find((t) => t.id === id);
     if (task) card.classList.toggle('sca-off', !task.enabled);
@@ -361,6 +449,8 @@
   function stopAll() {
     timers.forEach((id) => clearTimeout(id));
     timers.clear();
+    stopGather();
+    stopMinerWalk();
     releaseAllKeys();
   }
 
@@ -377,15 +467,24 @@
       timers.delete(task.id);
       if (!running) return;
       const current = tasks.find((t) => t.id === task.id);
+      if (!contextAlive()) {
+        stopAll();
+        return;
+      }
       if (!current || !current.enabled) return;
       try {
-        performClick(current);
+        if (current.type === 'gather') performGather(current);
+        else if (current.type === 'miner') performMiner(current);
+        else if (current.type === 'popup') performPopup(current);
+        else performClick(current);
       } catch (err) {
-        console.warn('[SCA] performClick failed', current.name, err);
+        if (current.type === 'gather') stopGather();
+        if (current.type === 'miner') stopMinerWalk();
+        console.warn('[SCA] task failed', current.name, err);
         logDiag(current, 'error', '执行异常：' + (err && err.message ? err.message : String(err)));
       }
       schedule(current);
-    }, Math.max(100, Number(task.interval) || 1000));
+    }, jitter(Number(task.interval) || 1000, 0.28));
     timers.set(task.id, timer);
   }
 
@@ -415,34 +514,8 @@
     }
   }
 
-  // 读取游戏文字时必须排除面板自身：面板里的任务名「黑夜按空格」和描述
-  // 「派矿工采集」会被条件正则匹配到，导致白天也攻击、矿工被反复派出又召回。
-  // 同步隐藏再恢复，不会在画面上产生闪烁。
-  function getGameText() {
-    if (!document.body) return '';
-    const prev = panel ? panel.style.display : null;
-    if (panel) panel.style.display = 'none';
-    try {
-      return document.body.innerText || '';
-    } finally {
-      if (panel) panel.style.display = prev;
-    }
-  }
-
   function checkCondition(task, el) {
     condReason = '';
-    const bodyText = getGameText();
-    if (task.pageHas) {
-      try {
-        if (!new RegExp(task.pageHas).test(bodyText)) {
-          condReason = '页面未出现「' + task.pageHas + '」';
-          return false;
-        }
-      } catch (err) {
-        condReason = '页面条件正则无效';
-        return false;
-      }
-    }
     if (!task.condPattern || !task.condOp) return true;
     let match;
     try {
@@ -496,18 +569,632 @@
     return { el, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   }
 
-  function performClick(task) {
-    if (task.type === 'key') {
-      if (!checkCondition(task, null)) {
-        releaseKey(task.key);
-        logDiag(task, 'skip', condReason || '条件不满足');
+  // ===== 白天自动采集：使用游戏 HUD 的阶段、投影标记和采集进度 =====
+  const MOVE_KEYS = ['w', 'a', 's', 'd'];
+  const SWEEP_DIRECTIONS = ['d', 's', 'a', 'w'];
+
+  function isHudVisible(el) {
+    return !!el && !el.hidden && !el.classList.contains('hidden');
+  }
+
+  function screenPos(el) {
+    if (!isHudVisible(el)) return null;
+    const x = parseFloat(el.style.left);
+    const y = parseFloat(el.style.top);
+    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+  }
+
+  function readHero() {
+    return screenPos(document.querySelector('.d-head'));
+  }
+
+  function readPhase() {
+    const label = document.querySelector('.h-dtx em');
+    const hud = label?.closest('.h-day')?.parentElement;
+    if (!hud || !label.textContent.trim()) return null;
+    if (hud.classList.contains('d-night')) return 'night';
+    if (hud.classList.contains('d-duskon')) return 'dusk';
+    return 'day';
+  }
+
+  function readMarks() {
+    const marks = [];
+    // 城墙和建筑有独立的 HUD 标记。资源标记同时携带进度格与交互键提示。
+    for (const el of document.querySelectorAll('.d-marks > .d-mark')) {
+      const p = screenPos(el);
+      const op = parseFloat(el.style.opacity);
+      if (!p || !Number.isFinite(op) || op <= 0) continue;
+      const progress = el.querySelector(':scope > .d-pips');
+      if (!progress || !el.querySelector(':scope > .d-mkey')) continue;
+      // 透明度只在 8 到 14.6 米之间提供精确距离。
+      const dist = op >= 0.999 ? 7.5 : op <= 0.451 ? 16 : 8 + 12 * (1 - op);
+      marks.push({ el, ...p, op, dist, progress, tgt: el.classList.contains('tgt'), chest: el.classList.contains('chest') });
+    }
+    return marks;
+  }
+
+  function pxDx(a, b) { return (b.x - a.x) * window.innerWidth / 100; }
+  function pxDy(a, b) { return (b.y - a.y) * window.innerHeight / 100; }
+
+  function screenDist(a, b) {
+    return Math.hypot(pxDx(a, b), pxDy(a, b));
+  }
+
+  // 已在该方向移动时用较小的停车阈值，避免在边界反复按键。
+  function keysToward(from, to) {
+    const dx = pxDx(from, to);
+    const dy = pxDy(from, to);
+    const keys = new Set();
+    if (dx > (heldKeys.has('d') ? 7 : 18)) keys.add('d');
+    else if (dx < -(heldKeys.has('a') ? 7 : 18)) keys.add('a');
+    if (dy > (heldKeys.has('s') ? 7 : 18)) keys.add('s');
+    else if (dy < -(heldKeys.has('w') ? 7 : 18)) keys.add('w');
+    return keys;
+  }
+
+  function setMoveKeys(want = new Set(), duration = 650) {
+    clearTimeout(movementTimer);
+    movementTimer = null;
+    movementRequested = want.size > 0;
+    for (const key of MOVE_KEYS) {
+      if (!want.has(key)) releaseKey(key);
+    }
+    for (const key of want) holdKey(key);
+    if (want.size) {
+      movementTimer = setTimeout(() => {
+        movementTimer = null;
+        for (const key of want) releaseKey(key);
+      }, duration);
+    }
+  }
+
+  function setGatherAttack(active) {
+    const wasHeld = gatherState.spaceHeld;
+    gatherState.spaceHeld = active;
+    if (active) {
+      holdKey(' ');
+    } else if (wasHeld) {
+      const phase = readPhase();
+      const nightOwnsSpace = (phase === 'dusk' || phase === 'night') && readHero() &&
+        running && tasks.some((task) => task.id === 'night' && task.enabled);
+      if (!nightOwnsSpace) releaseKey(' ');
+    }
+  }
+
+  function setGatherMode(mode) {
+    if (gatherState.mode === mode) return;
+    gatherState.mode = mode;
+    setGatherTarget(null, 0);
+    gatherState.fence = 0;
+    gatherState.exitUntil = 0;
+    gatherState.sweepUntil = 0;
+    gatherState.sweepIndex = -1;
+    resetReturnRoute();
+    setGatherAttack(false);
+  }
+
+  function stopGather() {
+    setGatherMode(null);
+    setMoveKeys();
+  }
+
+  function setGatherTarget(el, now) {
+    if (gatherState.target === el) return;
+    gatherState.target = el;
+    gatherState.targetSince = now;
+    gatherState.probeUntil = 0;
+    gatherState.probeCount = 0;
+    gatherState.stepUntil = 0;
+    gatherState.stuckCount = 0;
+    gatherState.detourUntil = 0;
+    gatherState.anchor = null;
+    gatherState.lastProgressAt = 0;
+    gatherState.pips = null;
+  }
+
+  function targetAvailable(mark, now) {
+    return (gatherState.blacklist.get(mark.el) || 0) <= now;
+  }
+
+  function skipTarget(task, mark, now, reason) {
+    gatherState.blacklist.set(mark.el, now + 15000);
+    setGatherTarget(null, now);
+    setGatherAttack(false);
+    setMoveKeys();
+    logDiag(task, 'skip', reason + ' · 换目标');
+  }
+
+  function chooseTarget(hero, marks, now) {
+    // 相同透明度无法区分远近，用屏幕位移打破平局。只给近处的箱子少量优先权。
+    const score = (mark) => mark.dist + Math.min(screenDist(hero, mark) / 150, 2) - (mark.chest && mark.op >= 0.8 ? 1 : 0);
+    const available = marks.filter((mark) => !mark.tgt && targetAvailable(mark, now));
+    const best = available.reduce((closest, mark) => (!closest || score(mark) < score(closest) ? mark : closest), null);
+    const current = available.find((mark) => mark.el === gatherState.target);
+    if (current && score(best) >= score(current) - 3) return current;
+    return best;
+  }
+
+  function collectLocked(task, target, now) {
+    setGatherTarget(target.el, now);
+    setMoveKeys();
+    gatherState.detourUntil = 0;
+    gatherState.anchor = null;
+    const pips = target.progress.querySelectorAll('i.on').length;
+    if (gatherState.pips === null || pips < gatherState.pips) {
+      gatherState.lastProgressAt = now;
+      if (gatherState.pips !== null) recordHit(task);
+    }
+    gatherState.pips = pips;
+    // 游戏最多显示 12 格。满格的高耐久节点需要更多时间才会显示变化。
+    if (now - gatherState.lastProgressAt >= (pips === 12 ? 18000 : 8000)) {
+      skipTarget(task, target, now, '锁定后长时间无进度');
+      return;
+    }
+    setGatherAttack(true);
+    logDiag(task, 'hit', '采集中 · 游戏已锁定');
+  }
+
+  function detectStuck(hero, target, now) {
+    const sample = { x: pxDx(hero, target), y: pxDy(hero, target), dist: target.dist, ts: now };
+    const anchor = gatherState.anchor;
+    if (!movementRequested) {
+      gatherState.anchor = null;
+      return false;
+    }
+    if (!anchor || Math.hypot(sample.x - anchor.x, sample.y - anchor.y) >= 5 || sample.dist < anchor.dist - 0.35) {
+      gatherState.anchor = sample;
+      return false;
+    }
+    return now - anchor.ts >= 1300;
+  }
+
+  function detour(task, hero, target, now) {
+    if (++gatherState.stuckCount >= 3) {
+      skipTarget(task, target, now, '多次受阻');
+      return;
+    }
+    const perpendicular = Math.abs(pxDx(hero, target)) > Math.abs(pxDy(hero, target)) ? ['w', 's'] : ['a', 'd'];
+    gatherState.anchor = null;
+    gatherState.detourKeys = new Set([perpendicular[gatherState.stuckCount - 1]]);
+    gatherState.detourUntil = now + 550;
+    setMoveKeys(gatherState.detourKeys);
+    logDiag(task, 'skip', '被挡住 · 侧移绕行');
+  }
+
+  function sweepSearch(task, now) {
+    if (now >= gatherState.sweepUntil) {
+      gatherState.sweepIndex = (gatherState.sweepIndex + 1) % SWEEP_DIRECTIONS.length;
+      gatherState.sweepUntil = now + 2100;
+    }
+    setMoveKeys(new Set([SWEEP_DIRECTIONS[gatherState.sweepIndex]]));
+    logDiag(task, 'skip', '搜索资源点');
+  }
+
+  function readHome() {
+    const el = document.querySelector('.d-tocamp');
+    if (!isHudVisible(el)) return null;
+    const distance = el.textContent.match(/\d+/);
+    const rotation = el.querySelector('.d-arrow')?.style.transform.match(/rotate\(([-\d.]+)deg\)/);
+    if (!distance || !rotation) return null;
+    const dist = Number(distance[0]);
+    const angle = Number(rotation[1]) * Math.PI / 180;
+    if (!Number.isFinite(angle)) return null;
+    return { dist, x: -Math.sin(angle), z: Math.cos(angle) };
+  }
+
+  function keysInDirection(dx, dz) {
+    const keys = new Set();
+    const dead = Math.hypot(dx, dz) * 0.28;
+    if (dx > dead) keys.add('d');
+    else if (dx < -dead) keys.add('a');
+    if (dz > dead) keys.add('s');
+    else if (dz < -dead) keys.add('w');
+    return keys;
+  }
+
+  // 城门与仓库在城墙中心的同一轴线上，世界坐标分别为 +9 和 -6。
+  function cityProjection() {
+    const wall = screenPos(document.querySelector('.d-campwall'));
+    const tags = Array.from(document.querySelectorAll('.d-camptag'));
+    const storeTag = tags.find(
+      (el) => isHudVisible(el) && /仓库|Store|Warehouse/i.test(el.querySelector('b')?.textContent || '')
+    ) || (tags.length === 5 ? tags[2] : null);
+    const store = screenPos(storeTag);
+    if (wall && store) {
+      return { wall, gate: { x: wall.x + (wall.x - store.x) * 1.5, y: wall.y + (wall.y - store.y) * 1.5 } };
+    }
+    // 未建城墙时，用仓库和同一排的军营、矿场估算营地中心。
+    if (wall || !store || tags.length !== 5) return null;
+    const barracks = screenPos(tags[0]);
+    const mine = screenPos(tags[1]);
+    if (!barracks || !mine) return null;
+    const x = store.x + ((barracks.x + mine.x) / 2 - store.x) * 6 / 3.4;
+    const y = store.y + ((barracks.y + mine.y) / 2 - store.y) * 6 / 3.4;
+    return { center: { x, y } };
+  }
+
+  function insideCity() {
+    return isHudVisible(document.querySelector('.d-camp'));
+  }
+
+  function resetReturnRoute() {
+    gatherState.returnAnchor = null;
+    gatherState.returnSide = 0;
+    gatherState.returnAligned = false;
+    gatherState.slideUntil = 0;
+  }
+
+  function alignToGate(dx) {
+    const duration = Math.max(35, Math.min(110, Math.abs(dx) * 1.5));
+    setMoveKeys(new Set([dx < 0 ? 'a' : 'd']), duration);
+  }
+
+  function walkIntoCity(task, hero, now) {
+    if (insideCity()) {
+      resetReturnRoute();
+      setMoveKeys();
+      return true;
+    }
+    const home = readHome();
+    if (home && home.dist > 23) {
+      resetReturnRoute();
+      setMoveKeys(keysInDirection(-home.x, -home.z));
+      logDiag(task, 'skip', '回城 · 沿箭头走');
+      return false;
+    }
+    const city = cityProjection();
+    if (city?.center) {
+      setMoveKeys(home ? keysInDirection(-home.x, -home.z) : keysToward(hero, city.center));
+      logDiag(task, 'skip', '回城 · 走向营地');
+      return false;
+    }
+    if (home && (!gatherState.returnAligned || home.z <= 0)) {
+      // 先保持在城墙外，沿较短的一侧绕到南面的城门。回城箭头在 14.3 米内会隐藏。
+      if (home.z > 0 && Math.abs(home.x) <= 0.24) {
+        gatherState.returnAligned = true;
+      } else {
+        if (!gatherState.returnSide) gatherState.returnSide = home.x < 0 ? -1 : 1;
+        const radial = Math.max(-0.8, Math.min(0.8, (17.5 - home.dist) / 4));
+        const side = gatherState.returnSide;
+        setMoveKeys(keysInDirection(-side * home.z + radial * home.x, side * home.x + radial * home.z));
+        logDiag(task, 'skip', '回城 · 绕到城门一侧');
+        return false;
+      }
+    }
+
+    if (!city) {
+      if (home) setMoveKeys(keysInDirection(-home.x, -home.z));
+      else setMoveKeys();
+      logDiag(task, 'skip', home ? '回城 · 沿箭头走' : '等待城门或回城箭头');
+      return false;
+    }
+    const { wall, gate } = city;
+    const dx = pxDx(hero, gate);
+    if (!gatherState.returnAligned && screenDist(hero, gate) >= 20 &&
+        (hero.y < wall.y + (gate.y - wall.y) * 0.7 || Math.abs(dx) > 55)) {
+      // 已贴在城墙的背面时，先向外走到箭头重新出现。
+      setMoveKeys(keysInDirection(pxDx(wall, hero), pxDy(wall, hero)));
+      logDiag(task, 'skip', '回城 · 退到城墙外沿');
+      return false;
+    }
+    gatherState.returnAligned = true;
+    const worldDx = home ? -home.x * home.dist : null;
+    if (worldDx === null ? Math.abs(dx) <= 14 : Math.abs(worldDx) <= 0.85) {
+      setMoveKeys(new Set(['w']), 220);
+      logDiag(task, 'skip', '回城 · 穿过城门');
+      return false;
+    }
+    if (now < gatherState.slideUntil) {
+      setMoveKeys(new Set([gatherState.slideDir]));
+      logDiag(task, 'skip', '回城 · 贴墙找门');
+      return false;
+    }
+    const offset = { x: pxDx(hero, gate), y: pxDy(hero, gate), ts: now };
+    const anchor = gatherState.returnAnchor;
+    if (!anchor || Math.hypot(offset.x - anchor.x, offset.y - anchor.y) >= 6) {
+      gatherState.returnAnchor = offset;
+    } else if (now - anchor.ts >= 1200) {
+      gatherState.returnAnchor = null;
+      gatherState.slideUntil = now + 850;
+      gatherState.slideDir = gatherState.slideDir === 'a' ? 'd' : 'a';
+      setMoveKeys(new Set([gatherState.slideDir]));
+      logDiag(task, 'skip', '回城 · 贴墙找门');
+      return false;
+    }
+    alignToGate(worldDx === null ? dx : worldDx * window.innerHeight / 32);
+    logDiag(task, 'skip', '回城 · 走向城门');
+    return false;
+  }
+
+  function leaveCity(task, hero, now) {
+    const city = cityProjection();
+    if (!city) {
+      setMoveKeys();
+      logDiag(task, 'skip', '等待营地标记');
+      return;
+    }
+    const gate = city.gate;
+    const dx = gate ? pxDx(hero, gate) : 0;
+    if (now < gatherState.exitUntil || Math.abs(dx) <= 14) {
+      if (now >= gatherState.exitUntil) gatherState.exitUntil = now + 550;
+      setMoveKeys(new Set(['s']));
+      logDiag(task, 'skip', '出城 · 穿过城门');
+    } else {
+      alignToGate(dx);
+      logDiag(task, 'skip', '出城 · 走向城门');
+    }
+  }
+
+  function approachTarget(task, hero, target, now, rejectedLock) {
+    if (now - gatherState.targetSince >= 15000) {
+      skipTarget(task, target, now, '接近目标超时');
+      return;
+    }
+    if (now < gatherState.detourUntil) {
+      setMoveKeys(gatherState.detourKeys);
+      logDiag(task, 'skip', '绕开障碍');
+      return;
+    }
+    if (detectStuck(hero, target, now)) {
+      detour(task, hero, target, now);
+      return;
+    }
+    if (now < gatherState.stepUntil || target.op < 0.999 || screenDist(hero, target) > 60 || rejectedLock) {
+      gatherState.probeUntil = 0;
+      const keys = keysToward(hero, target);
+      if (!keys.size && target.op < 0.999) {
+        skipTarget(task, target, now, '标记方向无法确认');
         return;
       }
-      if (task.mode === 'tap') tapKey(task.key);
-      else holdKey(task.key);
-      recordHit(task);
-      logDiag(task, 'hit', task.mode === 'tap' ? '已按 ' + task.key : '已按住 ' + task.key);
+      setMoveKeys(keys, screenDist(hero, target) < 100 ? 140 : 650);
+      logDiag(task, 'skip', '贴近资源点');
       return;
+    }
+
+    // 敌人在攻击范围内时会优先锁敌。短暂试探，没锁到节点就挪一步。
+    setMoveKeys();
+    if (!gatherState.probeUntil) gatherState.probeUntil = now + 850;
+    if (now < gatherState.probeUntil) {
+      setGatherAttack(true);
+      logDiag(task, 'skip', '近身试探 · 等待游戏锁定');
+      return;
+    }
+    if (++gatherState.probeCount >= 3) {
+      skipTarget(task, target, now, '试探后仍未锁定');
+      return;
+    }
+    gatherState.probeUntil = 0;
+    gatherState.stepUntil = now + 550;
+    setMoveKeys(keysToward(hero, target), 140);
+    logDiag(task, 'skip', '贴近一步再试');
+  }
+
+  function performGather(task) {
+    const hero = readHero();
+    const phase = readPhase();
+    if (!hero || !phase) {
+      stopGather();
+      logDiag(task, 'skip', '等待游戏标记');
+      return;
+    }
+    const now = Date.now();
+    const mode = minerPending(now) ? 'miner' : phase === 'day' ? 'day' : 'return';
+    setGatherMode(mode);
+    if (mode !== 'day') {
+      if (walkIntoCity(task, hero, now)) {
+        logDiag(task, 'skip', mode === 'miner' ? '城内待派矿工' : '城内驻守');
+      }
+      return;
+    }
+
+    if (insideCity() || now < gatherState.exitUntil) {
+      setGatherAttack(false);
+      setGatherTarget(null, now);
+      leaveCity(task, hero, now);
+      return;
+    }
+    const home = readHome();
+    if (!home && !cityProjection()) {
+      setGatherAttack(false);
+      setGatherTarget(null, now);
+      setMoveKeys();
+      logDiag(task, 'skip', '等待营地定位 · 暂停搜索');
+      return;
+    }
+    if (home && home.dist >= 36) gatherState.fence = 26;
+    if (gatherState.fence) {
+      if (!home || home.dist <= gatherState.fence) {
+        gatherState.fence = 0;
+      } else {
+        setGatherAttack(false);
+        setGatherTarget(null, now);
+        setMoveKeys(keysInDirection(-home.x, -home.z));
+        logDiag(task, 'skip', '超出采集范围 · 沿箭头折返');
+        return;
+      }
+    }
+
+    const marks = readMarks();
+    const locked = marks.find((mark) => mark.tgt);
+    if (locked && targetAvailable(locked, now)) {
+      collectLocked(task, locked, now);
+      return;
+    }
+    if (gatherState.lastProgressAt) {
+      gatherState.lastProgressAt = 0;
+      gatherState.pips = null;
+      gatherState.targetSince = now;
+    }
+    const target = chooseTarget(hero, marks, now);
+    setGatherTarget(target?.el || null, now);
+    if (target) {
+      approachTarget(task, hero, target, now, !!locked);
+    } else if (home && home.dist >= 29) {
+      gatherState.fence = 22;
+      setMoveKeys(keysInDirection(-home.x, -home.z));
+      logDiag(task, 'skip', '外围没有资源 · 向营地折返');
+    } else {
+      sweepSearch(task, now);
+    }
+    // 试探跨多个采样周期，期间保留空格。走位时立即松开。
+    if (!target || !gatherState.probeUntil || now >= gatherState.probeUntil) setGatherAttack(false);
+  }
+
+  // ===== 矿工：使用专用按钮状态，等 HUD 确认后记一次 =====
+  function readMiner() {
+    const button = document.querySelector('button.d-btn.miners');
+    if (!isHudVisible(button)) return null;
+    const cost = button.querySelector('.d-cost')?.textContent || '';
+    const count = Number(cost.match(/\d+/)?.[0]) || null;
+    if (button.classList.contains('on')) return { button, state: 'out', count };
+    if (button.classList.contains('ok')) return { button, state: 'home', count };
+    return { button, state: 'unavailable', count: null };
+  }
+
+  function minerPending(now) {
+    return now >= minerState.giveUpUntil &&
+      running && tasks.some((task) => task.id === 'miner' && task.enabled) &&
+      readMiner()?.state === 'home';
+  }
+
+  function stopMinerWalk() {
+    if (!minerState.walking) return;
+    minerState.walking = false;
+    resetReturnRoute();
+    setMoveKeys();
+  }
+
+  function performMiner(task) {
+    const info = readMiner();
+    if (!info || info.state !== 'home') {
+      stopMinerWalk();
+      if (info?.state === 'out') {
+        const confirmed = minerState.pressCount > 0;
+        if (confirmed) recordHit(task);
+        minerState.pressCount = 0;
+        minerState.lastPress = 0;
+        minerState.giveUpUntil = 0;
+        const miners = info.count ? ' · ' + info.count + ' 个' : '';
+        logDiag(task, confirmed ? 'hit' : 'skip', (confirmed ? '已确认矿工派出' : '矿工正在采集') + miners);
+      } else {
+        logDiag(task, 'skip', info ? '没有待派的矿工' : '等待矿工按钮');
+      }
+      return;
+    }
+
+    const hero = readHero();
+    const now = Date.now();
+    if (!hero || now < minerState.giveUpUntil) {
+      stopMinerWalk();
+      logDiag(task, 'skip', hero ? '派出未确认 · 暂停重试' : '等待英雄标记');
+      return;
+    }
+    if (!insideCity()) {
+      // 白天采集开启时，由它统一控制移动键。
+      if (!tasks.some((item) => item.id === 'gather' && item.enabled)) {
+        minerState.walking = true;
+        walkIntoCity(task, hero, now);
+      } else {
+        logDiag(task, 'skip', '等候回城派矿工');
+      }
+      return;
+    }
+    stopMinerWalk();
+    if (now - minerState.lastPress < 8000) {
+      logDiag(task, 'skip', '等待派出确认');
+      return;
+    }
+    if (minerState.pressCount >= 4) {
+      minerState.giveUpUntil = now + 120000;
+      minerState.pressCount = 0;
+      logDiag(task, 'skip', '派出未确认 · 暂停 2 分钟');
+      return;
+    }
+    const rect = info.button.getBoundingClientRect();
+    if (!rect.width || !rect.height || !isEnabled(info.button)) {
+      logDiag(task, 'skip', '矿工按钮暂不可用');
+      return;
+    }
+    minerState.pressCount++;
+    minerState.lastPress = now;
+    fireMouseClick(info.button, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    logDiag(task, 'skip', '已请求派出 · 等待确认');
+  }
+
+  // ===== 弹窗：只点「知道了 / 以后再说 / 关闭」这类安全按钮，绝不点购买、领取 =====
+  const POPUP_RANK = [
+    /^(知道了|我知道了|知道啦|知道了！)$/,
+    /^(以后再说|稍后再说|下次再说|以后|稍后)$/,
+    /^(关闭|关掉|返回)$/,
+    /^(好的|好)$/,
+    /^(取消)$/,
+    /^[×✕xX]$/
+  ];
+
+  function popupRank(text) {
+    for (let i = 0; i < POPUP_RANK.length; i++) {
+      if (POPUP_RANK[i].test(text)) return i;
+    }
+    return -1;
+  }
+
+  function popupButtons() {
+    const out = [];
+    document.querySelectorAll('button, [role="button"]').forEach((el) => {
+      if (!el.isConnected) return;
+      if (el.closest('.sca-panel') || el.closest('.d-camp')) return;
+      // 先用廉价的 textContent 过滤，避免对每个按钮都触发 innerText 重排
+      const text = String(el.textContent || '').replace(/\s+/g, '');
+      const rank = popupRank(text);
+      if (rank < 0) return;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      if (rect.bottom < 0 || rect.top > window.innerHeight) return;
+      if (!isEnabled(el)) return;
+      out.push({ el, text, rank, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, area: rect.width * rect.height });
+    });
+    out.sort((a, b) => (a.rank - b.rank) || (b.area - a.area));
+    return out;
+  }
+
+  function performPopup(task) {
+    const cands = popupButtons();
+    if (!cands.length) {
+      logDiag(task, 'skip', '没有待关闭的弹窗');
+      return;
+    }
+    const now = Date.now();
+    if (now - popupState.lastClick < 1000) {
+      logDiag(task, 'skip', '刚点过弹窗');
+      return;
+    }
+    const best = cands[0];
+    popupState.lastClick = now;
+    fireMouseClick(best.el, best.x + rand(-3, 3), best.y + rand(-2, 2));
+    recordHit(task);
+    logDiag(task, 'hit', '已点弹窗 · ' + best.text);
+  }
+
+  function performClick(task) {
+    if (task.id === 'night') {
+      const phase = readPhase();
+      if (!phase || phase === 'day' || !readHero()) {
+        if (!gatherState.spaceHeld) releaseKey(task.key);
+        logDiag(task, 'skip', phase === 'day' ? '白天' : '等待游戏标记');
+        return;
+      }
+      holdKey(task.key);
+      recordHit(task);
+      logDiag(task, 'hit', '已按住空格');
+      return;
+    }
+    // 修墙只在城墙内可用：游戏在营外会隐藏 .d-camp 操作栏
+    if (task.id === 'repair') {
+      const campBox = document.querySelector('.d-camp');
+      if (!campBox || campBox.classList.contains('hidden')) {
+        logDiag(task, 'skip', '不在城墙内，无法修墙');
+        return;
+      }
     }
     const resolved = resolveRepair();
     if (!resolved) {
@@ -522,7 +1209,7 @@
       logDiag(task, 'skip', condReason || '条件不满足');
       return;
     }
-    fireMouseClick(resolved.el, resolved.x, resolved.y);
+    fireMouseClick(resolved.el, resolved.x + rand(-4, 4), resolved.y + rand(-3, 3));
     recordHit(task);
     logDiag(task, 'hit', '已点击修复 · ' + (getText(resolved.el).slice(0, 24) || '按钮'));
   }
@@ -537,7 +1224,10 @@
 
   const KEY_INFO = {
     ' ': { code: 'Space', keyCode: 32 },
-    'k': { code: 'KeyK', keyCode: 75 }
+    'w': { code: 'KeyW', keyCode: 87 },
+    'a': { code: 'KeyA', keyCode: 65 },
+    's': { code: 'KeyS', keyCode: 83 },
+    'd': { code: 'KeyD', keyCode: 68 }
   };
 
   function keyEvent(type, key) {
@@ -554,15 +1244,10 @@
     } catch (err) {}
   }
 
-  function tapKey(key) {
-    keyEvent('keydown', key);
-    keyEvent('keyup', key);
-  }
-
   function holdKey(key) {
     const now = Date.now();
     const last = lastKeyPress.get(key) || 0;
-    if (!heldKeys.has(key) || now - last >= 1000) {
+    if (!heldKeys.has(key) || now - last >= rand(900, 1300)) {
       heldKeys.add(key);
       lastKeyPress.set(key, now);
       keyEvent('keydown', key);
