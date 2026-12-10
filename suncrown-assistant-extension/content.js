@@ -33,7 +33,7 @@
     {
       id: 'miner',
       name: '矿工采集',
-      desc: '有矿工待派时优先回城，确认矿工开始采集后继续走位',
+      desc: '托管开始和进入新一天时优先在城内核验矿工',
       enabled: true,
       interval: 1200,
       type: 'miner',
@@ -89,6 +89,8 @@
   // 只在矿工按钮确认状态后计数。
   const minerState = {
     walking: false,
+    needsCheck: true,
+    checkedDay: null,
     lastPress: 0,
     pressCount: 0,
     giveUpUntil: 0
@@ -190,7 +192,9 @@
       if (changes[STORAGE_KEY] && Array.isArray(changes[STORAGE_KEY].newValue)) {
         const next = loadTasks(changes[STORAGE_KEY].newValue);
         if (JSON.stringify(next) !== JSON.stringify(tasks)) {
+          const minerWasEnabled = minerEnabled();
           tasks = next;
+          if (!minerWasEnabled && minerEnabled()) resetMinerCheck();
           render();
           if (running) startAll();
         }
@@ -297,6 +301,7 @@
   }
 
   function setAllEnabled(enabled) {
+    if (enabled && !minerEnabled()) resetMinerCheck();
     tasks.forEach((t) => { t.enabled = enabled; });
     // 全清除时停掉正在跑的任务，避免关闭开关后按键仍被按住
     if (running) {
@@ -321,7 +326,8 @@
       if (running) {
         if (task.enabled) {
           if (task.id === 'gather') stopMinerWalk();
-          schedule(task);
+          if (task.id === 'miner') resetMinerCheck();
+          schedule(task, task.id === 'miner' ? 0 : undefined);
         } else {
           stopTimer(task.id);
           if (task.id === 'gather') stopGather();
@@ -422,8 +428,12 @@
 
   function applyRunning(next, quiet) {
     running = !!next;
-    if (running) startAll();
-    else stopAll();
+    if (running) {
+      resetMinerCheck();
+      startAll();
+    } else {
+      stopAll();
+    }
     updateStatusUI();
     if (!quiet) toast(running ? '已开始' : '已停止');
   }
@@ -442,7 +452,7 @@
   function startAll() {
     stopAll();
     tasks.forEach((t) => {
-      if (t.enabled) schedule(t);
+      if (t.enabled) schedule(t, t.id === 'miner' ? 0 : undefined);
     });
   }
 
@@ -460,7 +470,7 @@
     timers.delete(id);
   }
 
-  function schedule(task) {
+  function schedule(task, initialDelay) {
     if (!running) return;
     stopTimer(task.id);
     const timer = setTimeout(() => {
@@ -473,8 +483,12 @@
       }
       if (!current || !current.enabled) return;
       try {
-        if (current.type === 'gather') performGather(current);
-        else if (current.type === 'miner') performMiner(current);
+        if (current.type === 'miner') performMiner(current);
+        else if (current.type === 'gather') performGather(current);
+        else if (minerPending(Date.now())) {
+          if (current.id === 'night') releaseKey(current.key);
+          logDiag(current, 'skip', '优先核验矿工 · 暂缓此任务');
+        }
         else if (current.type === 'popup') performPopup(current);
         else performClick(current);
       } catch (err) {
@@ -484,7 +498,7 @@
         logDiag(current, 'error', '执行异常：' + (err && err.message ? err.message : String(err)));
       }
       schedule(current);
-    }, jitter(Number(task.interval) || 1000, 0.28));
+    }, initialDelay ?? jitter(Number(task.interval) || 1000, 0.28));
     timers.set(task.id, timer);
   }
 
@@ -656,7 +670,7 @@
     } else if (wasHeld) {
       const phase = readPhase();
       const nightOwnsSpace = (phase === 'dusk' || phase === 'night') && readHero() &&
-        running && tasks.some((task) => task.id === 'night' && task.enabled);
+        running && !minerPending(Date.now()) && tasks.some((task) => task.id === 'night' && task.enabled);
       if (!nightOwnsSpace) releaseKey(' ');
     }
   }
@@ -982,7 +996,7 @@
     setGatherMode(mode);
     if (mode !== 'day') {
       if (walkIntoCity(task, hero, now)) {
-        logDiag(task, 'skip', mode === 'miner' ? '城内待派矿工' : '城内驻守');
+        logDiag(task, 'skip', mode === 'miner' ? '在城内核验矿工' : '城内驻守');
       }
       return;
     }
@@ -1043,7 +1057,8 @@
   // ===== 矿工：使用专用按钮状态，等 HUD 确认后记一次 =====
   function readMiner() {
     const button = document.querySelector('button.d-btn.miners');
-    if (!isHudVisible(button)) return null;
+    if (!button) return null;
+    if (!isHudVisible(button)) return { state: 'locked' };
     const cost = button.querySelector('.d-cost')?.textContent || '';
     const count = Number(cost.match(/\d+/)?.[0]) || null;
     if (button.classList.contains('on')) return { button, state: 'out', count };
@@ -1051,10 +1066,29 @@
     return { button, state: 'unavailable', count: null };
   }
 
+  function minerEnabled() {
+    return tasks.some((task) => task.id === 'miner' && task.enabled);
+  }
+
+  function resetMinerCheck() {
+    minerState.needsCheck = true;
+    minerState.checkedDay = null;
+    minerState.lastPress = 0;
+    minerState.pressCount = 0;
+    minerState.giveUpUntil = 0;
+  }
+
+  function minerDay() {
+    return document.querySelector('.h-dtx > b')?.textContent.trim() || '';
+  }
+
   function minerPending(now) {
-    return now >= minerState.giveUpUntil &&
-      running && tasks.some((task) => task.id === 'miner' && task.enabled) &&
-      readMiner()?.state === 'home';
+    if (!running || !minerEnabled() || now < minerState.giveUpUntil) return false;
+    if (minerState.needsCheck) return true;
+    const day = minerDay();
+    if (day && day !== minerState.checkedDay) return true;
+    // 城外按钮沿用上次渲染结果，只有营地里的按钮可以作为新证据。
+    return insideCity() && readMiner()?.state === 'home';
   }
 
   function stopMinerWalk() {
@@ -1065,41 +1099,52 @@
   }
 
   function performMiner(task) {
-    const info = readMiner();
-    if (!info || info.state !== 'home') {
-      stopMinerWalk();
-      if (info?.state === 'out') {
-        const confirmed = minerState.pressCount > 0;
-        if (confirmed) recordHit(task);
-        minerState.pressCount = 0;
-        minerState.lastPress = 0;
-        minerState.giveUpUntil = 0;
-        const miners = info.count ? ' · ' + info.count + ' 个' : '';
-        logDiag(task, confirmed ? 'hit' : 'skip', (confirmed ? '已确认矿工派出' : '矿工正在采集') + miners);
-      } else {
-        logDiag(task, 'skip', info ? '没有待派的矿工' : '等待矿工按钮');
-      }
-      return;
-    }
-
     const hero = readHero();
     const now = Date.now();
-    if (!hero || now < minerState.giveUpUntil) {
+    if (!hero) {
       stopMinerWalk();
-      logDiag(task, 'skip', hero ? '派出未确认 · 暂停重试' : '等待英雄标记');
+      logDiag(task, 'skip', '等待英雄标记');
       return;
     }
     if (!insideCity()) {
+      if (!minerPending(now)) {
+        stopMinerWalk();
+        logDiag(task, 'skip', now < minerState.giveUpUntil ? '派出未确认 · 暂停重试' : '本日已在城内核验');
+        return;
+      }
       // 白天采集开启时，由它统一控制移动键。
       if (!tasks.some((item) => item.id === 'gather' && item.enabled)) {
         minerState.walking = true;
         walkIntoCity(task, hero, now);
       } else {
-        logDiag(task, 'skip', '等候回城派矿工');
+        logDiag(task, 'skip', '等候回城核验矿工');
       }
       return;
     }
     stopMinerWalk();
+    const info = readMiner();
+    if (!info) {
+      logDiag(task, 'skip', '等待城内矿工按钮');
+      return;
+    }
+    if (info.state !== 'home') {
+      const confirmed = info.state === 'out' && minerState.pressCount > 0;
+      if (confirmed) recordHit(task);
+      minerState.needsCheck = false;
+      minerState.checkedDay = minerDay();
+      minerState.pressCount = 0;
+      minerState.lastPress = 0;
+      minerState.giveUpUntil = 0;
+      const miners = info.count ? ' · ' + info.count + ' 个' : '';
+      const reason = { out: '矿工正在采集', locked: '矿工尚未解锁', unavailable: '没有待派的矿工' }[info.state];
+      logDiag(task, confirmed ? 'hit' : 'skip', (confirmed ? '已确认矿工派出' : reason) + miners);
+      return;
+    }
+    minerState.needsCheck = true;
+    if (now < minerState.giveUpUntil) {
+      logDiag(task, 'skip', '派出未确认 · 暂停重试');
+      return;
+    }
     if (now - minerState.lastPress < 8000) {
       logDiag(task, 'skip', '等待派出确认');
       return;
