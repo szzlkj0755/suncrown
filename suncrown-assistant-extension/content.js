@@ -62,6 +62,7 @@
   // 走位任务的内部状态（不持久化）
   const gatherState = {
     target: null,
+    outsideTarget: null,
     targetSince: 0,
     blacklist: new WeakMap(),
     probeUntil: 0,
@@ -586,6 +587,8 @@
   // ===== 白天自动采集：使用游戏 HUD 的阶段、投影标记和采集进度 =====
   const MOVE_KEYS = ['w', 'a', 's', 'd'];
   const SWEEP_DIRECTIONS = ['d', 's', 'a', 'w'];
+  const SEARCH_RADIUS = 36;
+  const PURSUIT_RADIUS = 56;
 
   function isHudVisible(el) {
     return !!el && !el.hidden && !el.classList.contains('hidden');
@@ -679,6 +682,7 @@
     if (gatherState.mode === mode) return;
     gatherState.mode = mode;
     setGatherTarget(null, 0);
+    gatherState.outsideTarget = null;
     gatherState.fence = 0;
     gatherState.exitUntil = 0;
     gatherState.sweepUntil = 0;
@@ -720,7 +724,7 @@
 
   function chooseTarget(hero, marks, now) {
     // 相同透明度无法区分远近，用屏幕位移打破平局。只给近处的箱子少量优先权。
-    const score = (mark) => mark.dist + Math.min(screenDist(hero, mark) / 150, 2) - (mark.chest && mark.op >= 0.8 ? 1 : 0);
+    const score = (mark) => mark.dist + Math.min(screenDist(hero, mark) / 150, 2) - (mark.chest && mark.op >= 0.68 ? 2 : 0);
     const available = marks.filter((mark) => !mark.tgt && targetAvailable(mark, now));
     const best = available.reduce((closest, mark) => (!closest || score(mark) < score(closest) ? mark : closest), null);
     const current = available.find((mark) => mark.el === gatherState.target);
@@ -1004,6 +1008,7 @@
     if (insideCity() || now < gatherState.exitUntil) {
       setGatherAttack(false);
       setGatherTarget(null, now);
+      gatherState.outsideTarget = null;
       leaveCity(task, hero, now);
       return;
     }
@@ -1011,26 +1016,34 @@
     if (!home && !cityProjection()) {
       setGatherAttack(false);
       setGatherTarget(null, now);
+      gatherState.outsideTarget = null;
       setMoveKeys();
       logDiag(task, 'skip', '等待营地定位 · 暂停搜索');
       return;
     }
-    if (home && home.dist >= 36) gatherState.fence = 26;
-    if (gatherState.fence) {
-      if (!home || home.dist <= gatherState.fence) {
-        gatherState.fence = 0;
-      } else {
-        setGatherAttack(false);
-        setGatherTarget(null, now);
-        setMoveKeys(keysInDirection(-home.x, -home.z));
-        logDiag(task, 'skip', '超出采集范围 · 沿箭头折返');
-        return;
-      }
-    }
-
-    const marks = readMarks();
+    const returning = !!home && gatherState.fence > 0 && home.dist > gatherState.fence;
+    const marks = returning ? [] : readMarks();
     const locked = marks.find((mark) => mark.tgt);
-    if (locked && targetAvailable(locked, now)) {
+    const canCollect = locked && targetAvailable(locked, now);
+    const outsideSearch = !!home && home.dist >= SEARCH_RADIUS;
+    // 金宝箱从 36 米起生成。外圈只继续已经看见并追踪的目标，途中即使先锁定相邻资源也保留原目标。
+    const wanted = outsideSearch ? (gatherState.outsideTarget || gatherState.target) : null;
+    const outsideTarget = wanted && marks.find((mark) => mark.el === wanted && targetAvailable(mark, now));
+    gatherState.outsideTarget = outsideTarget?.el || null;
+    if (returning || (outsideSearch && !canCollect && (!outsideTarget || home.dist >= PURSUIT_RADIUS))) {
+      if (!returning) {
+        gatherState.fence = 26;
+        if (outsideTarget) gatherState.blacklist.set(outsideTarget.el, now + 15000);
+      }
+      setGatherAttack(false);
+      setGatherTarget(null, now);
+      gatherState.outsideTarget = null;
+      setMoveKeys(keysInDirection(-home.x, -home.z));
+      logDiag(task, 'skip', '超出采集范围 · 沿箭头折返');
+      return;
+    }
+    gatherState.fence = 0;
+    if (canCollect) {
       collectLocked(task, locked, now);
       return;
     }
@@ -1039,7 +1052,7 @@
       gatherState.pips = null;
       gatherState.targetSince = now;
     }
-    const target = chooseTarget(hero, marks, now);
+    const target = outsideSearch ? outsideTarget : chooseTarget(hero, marks, now);
     setGatherTarget(target?.el || null, now);
     if (target) {
       approachTarget(task, hero, target, now, !!locked);
