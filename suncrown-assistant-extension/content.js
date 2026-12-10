@@ -41,6 +41,15 @@
       icon: '⛏️'
     },
     {
+      id: 'castle',
+      name: '自动升级城堡',
+      desc: '在城内升级已有城堡，消耗游戏显示的材料，高等级含宝石',
+      enabled: false,
+      interval: 1400,
+      type: 'castle',
+      icon: '🏰'
+    },
+    {
       id: 'gather',
       name: '白天自动采集',
       desc: '优先宝石和箱子，库存低时补木石。入夜先收尾，再回城。',
@@ -102,6 +111,8 @@
     pressCount: 0,
     giveUpUntil: 0
   };
+
+  let castleRequest = null;
 
   // 弹窗自动点击的节流
   const popupState = { lastClick: 0 };
@@ -426,6 +437,7 @@
     if (type === 'gather') return '确认采完 ';
     if (type === 'popup') return '关闭 ';
     if (type === 'miner') return '派出 ';
+    if (type === 'castle') return '确认升级 ';
     return '点击 ';
   }
 
@@ -545,6 +557,7 @@
       try {
         if (current.type === 'miner') performMiner(current);
         else if (current.type === 'gather') performGather(current);
+        else if (current.type === 'castle') performCastleUpgrade(current, Date.now());
         else if (minerPending(Date.now())) {
           if (current.id === 'night') releaseKey(current.key);
           logDiag(current, 'skip', '优先核验矿工 · 暂缓此任务');
@@ -1257,6 +1270,14 @@
       setGatherAttack(false);
       setGatherTarget(null, now);
       clearGatherLock();
+      const upgradeTask = inCity && tasks.find((item) => item.type === 'castle' && item.enabled);
+      const waitingForUpgrade = upgradeTask && performCastleUpgrade(upgradeTask, now);
+      if (!running) return;
+      if (waitingForUpgrade) {
+        setMoveKeys();
+        logDiag(task, 'skip', '城内等待升级确认');
+        return;
+      }
       leaveCity(task, hero, inCity);
       return;
     }
@@ -1455,6 +1476,79 @@
     minerState.lastPress = now;
     fireMouseClick(info.button, rect.left + rect.width / 2, rect.top + rect.height / 2);
     logDiag(task, 'skip', '已请求派出 · 等待确认');
+  }
+
+  function visibleButtonCenter(button) {
+    if (!button?.isConnected || !isEnabled(button)) return null;
+    const rect = button.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  }
+
+  function performCastleUpgrade(task, now) {
+    if (!readHero() || !insideCity() || isHudVisible(document.querySelector('.h-arena'))) {
+      logDiag(task, 'skip', '等待人物回到自家城内');
+      return false;
+    }
+    const wall = document.querySelector('.h-wall:not(.hidden)');
+    if (!isHudVisible(wall)) {
+      logDiag(task, 'skip', '等待城堡建成');
+      return false;
+    }
+    const button = document.querySelector('.d-camp > button.d-btn.build');
+    const label = getText(button?.querySelector('.h-btx > b'));
+    const cost = button?.querySelector('.d-cost');
+    if (!label || !cost) {
+      logDiag(task, 'skip', '等待城堡升级按钮');
+      return false;
+    }
+    // 桌面版将目标写在按钮名中，移动界面将目标写在费用栏。
+    const next = label.split(' · ')[1] ?? getText(cost);
+    const wallLimit = getText(wall.querySelector(':scope > span')).split('/')[1]?.trim();
+    if (castleRequest) {
+      if (next !== castleRequest.next && wallLimit && wallLimit !== castleRequest.wallLimit) {
+        recordHit(task);
+        logDiag(task, 'hit', '已确认升级 · ' + castleRequest.next);
+        castleRequest = null;
+        return false;
+      }
+      const elapsed = now - castleRequest.at;
+      logDiag(task, 'skip', elapsed < 30000 ? '等待升级结果' : '升级结果未确认 · 请在游戏内核对');
+      return elapsed < 4000;
+    }
+    if (!next || !button.classList.contains('ok')) {
+      logDiag(task, 'skip', next ? '升级材料不足' : '城堡已满级');
+      return false;
+    }
+    if (minerPending(now)) {
+      logDiag(task, 'skip', '优先核验矿工 · 暂缓升级');
+      return false;
+    }
+    const point = visibleButtonCenter(button);
+    if (!point || document.querySelector('.m-sheetbg')) {
+      logDiag(task, 'skip', '等待升级按钮可用');
+      return false;
+    }
+    setMoveKeys();
+    fireMouseClick(button, point.x, point.y);
+    const sheet = document.querySelector('.m-sheetbg');
+    if (sheet) {
+      const confirm = sheet.querySelector('button.m-sok:not(.poor)');
+      const confirmation = visibleButtonCenter(confirm);
+      const title = getText(sheet.querySelector('.m-stitle'));
+      if (!confirmation || !insideCity() || getText(sheet.querySelector('.m-ssub')) !== next ||
+          !/^(老家升到 \d+ 级|Upgrade home to Lv \d+|ترقية البيت إلى المستوى \d+)$/i.test(title) ||
+          pauseIfBlocked()) {
+        logDiag(task, 'skip', '请检查游戏中的升级确认');
+        return false;
+      }
+      fireMouseClick(confirm, confirmation.x, confirmation.y);
+    }
+    castleRequest = { next, wallLimit, at: now };
+    logDiag(task, 'skip', '已请求升级 · 等待确认');
+    return true;
   }
 
   function performPopup(task) {
