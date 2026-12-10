@@ -42,7 +42,7 @@
     {
       id: 'gather',
       name: '白天自动采集',
-      desc: '白天寻找资源，受阻时绕行或换目标，黄昏回城（默认关闭）',
+      desc: '白天优先采宝石和箱子，并在外圈采木材和石头，黄昏回城（默认关闭）',
       enabled: false,
       interval: 300,
       type: 'gather',
@@ -208,9 +208,16 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.isTrusted && e.altKey && e.shiftKey && (e.key === 's' || e.key === 'S')) {
+      if (!e.isTrusted) return;
+      const key = e.key.toLowerCase();
+      if (e.altKey && e.shiftKey && key === 's') {
         e.preventDefault();
         togglePanelHidden();
+        return;
+      }
+      if (running && !e.altKey && !e.ctrlKey && !e.metaKey && (MOVE_KEYS.includes(key) || key === ' ') &&
+          !e.target.closest?.('input, textarea, select, button, [contenteditable], .sca-root')) {
+        setRunning(false, '已手动接管，托管已暂停');
       }
     });
 
@@ -431,10 +438,11 @@
     if (task) card.classList.toggle('sca-off', !task.enabled);
   }
 
-  function setRunning(next) {
+  function setRunning(next, notice) {
     running = !!next;
     chrome.storage.local.set({ [RUN_KEY]: running });
-    applyRunning(running, false);
+    applyRunning(running, !!notice);
+    if (notice) toast(notice);
   }
 
   function applyRunning(next, quiet) {
@@ -481,6 +489,16 @@
     timers.delete(id);
   }
 
+  function gamePauseNotice() {
+    if (document.querySelector('.takeover .tk-card')?.getClientRects().length) {
+      return '游戏提示账号在另一设备使用，托管已暂停';
+    }
+    if (document.querySelector('.lg-wrap .lg-card')?.getClientRects().length) {
+      return '游戏显示登录或真人验证，托管已暂停';
+    }
+    return '';
+  }
+
   function schedule(task, initialDelay) {
     if (!running) return;
     stopTimer(task.id);
@@ -494,6 +512,12 @@
       }
       if (!current || !current.enabled) return;
       try {
+        const notice = gamePauseNotice();
+        if (notice) {
+          logDiag(current, 'skip', notice);
+          setRunning(false, notice);
+          return;
+        }
         if (current.type === 'miner') performMiner(current);
         else if (current.type === 'gather') performGather(current);
         else if (minerPending(Date.now())) {
@@ -596,8 +620,11 @@
 
   // ===== 白天自动采集：使用游戏 HUD 的阶段、投影标记和采集进度 =====
   const MOVE_KEYS = ['w', 'a', 's', 'd'];
-  const SEARCH_RADIUS = 36;
+  const INNER_SEARCH_RADIUS = 40;
+  const OUTER_SEARCH_RADIUS = 44;
+  const SEARCH_LIMIT = 47;
   const PURSUIT_RADIUS = 56;
+  const resourceKinds = new WeakMap();
 
   function isHudVisible(el) {
     return !!el && !el.hidden && !el.classList.contains('hidden');
@@ -623,6 +650,19 @@
     return 'day';
   }
 
+  function resourceKind(el) {
+    const cached = resourceKinds.get(el);
+    if (cached) return cached;
+    // 金宝箱有独立类名，其余类型取游戏在资源标记上绘制的图标特征。
+    const icon = el.querySelector(':scope > .d-ic');
+    const preferred = el.classList.contains('chest') || !!icon?.querySelector('svg path[fill="#c66aff"]') ||
+      icon?.querySelector('svg text')?.textContent.trim() === '?';
+    const material = !preferred && icon?.querySelector('svg rect[fill="#b87a3a"], svg path[fill="#9a9a9a"]');
+    const kind = preferred ? 'preferred' : material ? 'material' : 'other';
+    resourceKinds.set(el, kind);
+    return kind;
+  }
+
   function readMarks() {
     const marks = [];
     // 城墙和建筑有独立的 HUD 标记。资源标记同时携带进度格与交互键提示。
@@ -634,7 +674,7 @@
       if (!progress || !el.querySelector(':scope > .d-mkey')) continue;
       // 透明度只在 8 到 14.6 米之间提供精确距离。
       const dist = op >= 0.999 ? 7.5 : op <= 0.451 ? 16 : 8 + 12 * (1 - op);
-      marks.push({ el, ...p, op, dist, progress, tgt: el.classList.contains('tgt'), chest: el.classList.contains('chest') });
+      marks.push({ el, ...p, op, dist, progress, tgt: el.classList.contains('tgt'), kind: resourceKind(el) });
     }
     return marks;
   }
@@ -737,11 +777,32 @@
     logDiag(task, 'skip', reason + ' · 换目标');
   }
 
-  function chooseTarget(hero, marks, now) {
-    // 相同透明度无法区分远近，用屏幕位移打破平局。只给近处的箱子少量优先权。
-    const score = (mark) => mark.dist + Math.min(screenDist(hero, mark) / 150, 2) - (mark.chest && mark.op >= 0.68 ? 2 : 0);
-    const available = marks.filter((mark) => !mark.tgt && targetAvailable(mark, now));
-    return available.reduce((closest, mark) => (!closest || score(mark) < score(closest) ? mark : closest), null);
+  function nearestTarget(hero, marks) {
+    // 相同透明度无法区分远近，用屏幕位移打破平局。
+    const score = (mark) => mark.dist + Math.min(screenDist(hero, mark) / 150, 2);
+    return marks.reduce((closest, mark) => (!closest || score(mark) < score(closest) ? mark : closest), null);
+  }
+
+  function chooseRegularTarget(hero, marks, home, city) {
+    const point = gatherState.searchPoint;
+    const center = city?.wall || city?.center;
+    const dx = home ? (point ? point.x - home.x * home.dist : home.x) : pxDx(center, hero);
+    const dz = home ? (point ? point.z - home.z * home.dist : home.z) : pxDy(center, hero);
+    const length = Math.hypot(dx, dz);
+    const nearby = marks.filter((mark) => {
+      if (mark.kind === 'preferred') return false;
+      const x = pxDx(hero, mark);
+      const z = pxDy(hero, mark);
+      const distance = Math.hypot(x, z);
+      const ahead = x * dx + z * dz > distance * length * 0.75;
+      if (mark.kind === 'material' && home?.dist >= INNER_SEARCH_RADIUS - 4) {
+        // 外圈主动采木石，避开需要明显朝城堡掉头的长支路。
+        return mark.dist <= 12 && (ahead || x * home.x + z * home.z >= -0.25 * distance);
+      }
+      return mark.op >= 0.98 && (distance <= window.innerHeight * 0.055 ||
+        (distance <= window.innerHeight * 0.16 && ahead));
+    });
+    return nearestTarget(hero, nearby.filter((mark) => mark.kind === 'material')) || nearestTarget(hero, nearby);
   }
 
   function collectLocked(task, target, now) {
@@ -807,8 +868,8 @@
     if (!point || now >= point.expiresAt || Math.hypot(point.x - x, point.z - z) < 2) {
       // 已在外面启动时先侧移看一次身边的盲区。从城门出来则直接向外，之后沿外圈换方位。
       const scanNearby = !point && !gatherState.departedCity && home.dist >= 19 && home.dist < 24;
-      const bearing = (point?.bearing ?? Math.atan2(home.x, home.z)) + (point || scanNearby ? Math.PI / 6 : 0);
-      const radius = scanNearby ? home.dist - 2 : point?.radius === 34 ? 29 : 34;
+      const bearing = (point?.bearing ?? Math.atan2(home.x, home.z)) + (point || scanNearby ? Math.PI / 8 : 0);
+      const radius = scanNearby ? home.dist - 2 : point?.radius === OUTER_SEARCH_RADIUS ? INNER_SEARCH_RADIUS : OUTER_SEARCH_RADIUS;
       point = { bearing, radius, x: Math.sin(bearing) * radius, z: Math.cos(bearing) * radius, expiresAt: now + 8500 };
       gatherState.searchPoint = point;
     }
@@ -995,7 +1056,8 @@
         return;
       }
       setMoveKeys(keys, screenDist(hero, target) < 100 ? 140 : 650);
-      logDiag(task, 'skip', '贴近资源点');
+      logDiag(task, 'skip', target.kind === 'preferred' ? '贴近宝石或箱子' :
+        target.kind === 'material' ? '贴近木材或石头' : '贴近顺路资源');
       return;
     }
 
@@ -1059,10 +1121,16 @@
     }
     const returning = !!home && gatherState.fence > 0 && home.dist > gatherState.fence;
     const marks = returning ? [] : readMarks();
-    const locked = marks.find((mark) => mark.tgt);
-    const canCollect = locked && targetAvailable(locked, now);
+    const outsideSearch = !!home && home.dist >= SEARCH_LIMIT;
+    const activeLock = marks.find((mark) => mark.tgt);
+    const locked = activeLock && targetAvailable(activeLock, now) ? activeLock : null;
     const selected = marks.find((mark) => mark.el === gatherState.target && targetAvailable(mark, now));
     if (selected) gatherState.targetSeenAt = now;
+    const available = outsideSearch ? [] : marks.filter((mark) => !mark.tgt && targetAvailable(mark, now));
+    const preferred = selected?.kind === 'preferred' ? selected : nearestTarget(hero, available.filter((mark) => mark.kind === 'preferred'));
+    // 已进入攻击范围的木石也要采，其他普通节点只顺手收一击，或打完已开始采的节点。
+    const canCollect = locked && (!preferred || locked.kind !== 'other' || locked.el === gatherState.lockedTarget ||
+      locked.progress.querySelectorAll('i.on').length === 1);
     if (!canCollect && gatherState.lockedTarget) {
       // 附近资源抢锁时暂停接近计时，解锁后继续原来的目标。
       if (!selected && gatherState.lockedTarget === gatherState.target) setGatherTarget(null, now);
@@ -1070,33 +1138,33 @@
       clearGatherLock();
     }
     const waitingForMark = gatherState.target && !selected && now - gatherState.targetSeenAt < 900;
-    const outsideSearch = !!home && home.dist >= SEARCH_RADIUS;
     if (returning || (outsideSearch && !canCollect && (home.dist >= PURSUIT_RADIUS || (!selected && !waitingForMark)))) {
       if (!returning) {
-        gatherState.fence = 26;
+        gatherState.fence = OUTER_SEARCH_RADIUS - 3;
         if (selected) gatherState.blacklist.set(selected.el, now + 15000);
       }
       setGatherAttack(false);
       setGatherTarget(null, now);
       setMoveKeys(keysInDirection(-home.x, -home.z));
-      logDiag(task, 'skip', '超出采集范围 · 沿箭头折返');
+      logDiag(task, 'skip', '超出采集范围 · 回到搜索带');
       return;
     }
     gatherState.fence = 0;
     if (canCollect) {
+      if (preferred && !waitingForMark) setGatherTarget(preferred.el, now);
       collectLocked(task, locked, now);
       return;
     }
-    if (waitingForMark) {
+    if (waitingForMark && (!preferred || resourceKind(gatherState.target) === 'preferred')) {
       setGatherAttack(false);
       setMoveKeys();
       logDiag(task, 'skip', '等待已选资源重新显示');
       return;
     }
-    const target = selected || chooseTarget(hero, marks, now);
+    const target = preferred || selected || chooseRegularTarget(hero, available, home, city);
     setGatherTarget(target?.el || null, now);
     if (target) {
-      approachTarget(task, hero, target, now, !!locked);
+      approachTarget(task, hero, target, now, !!activeLock);
     } else {
       searchForResource(task, hero, home, city, now);
     }
