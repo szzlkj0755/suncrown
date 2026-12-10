@@ -240,6 +240,12 @@ SCA_PANEL_STYLE.replaceSync(String.raw`
 .sca-state-skip { color: #e5a63a; }
 .sca-state-error { color: #ef6b64; }
 
+.sca-gather-summary {
+  color: #b6c0ca;
+  font-size: 11px;
+  margin: 4px 0;
+}
+
 .sca-task-opts {
   display: flex;
   flex-wrap: wrap;

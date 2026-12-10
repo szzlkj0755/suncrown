@@ -4,6 +4,8 @@
   const STORAGE_KEY = 'sca_tasks_v1';
   const RUN_KEY = 'sca_running_v1';
   const HIDDEN_KEY = 'sca_panel_hidden_v1';
+  const STOCK_FIELDS = { wood: 'woodFloor', stone: 'stoneFloor' };
+  const RESOURCE_NAMES = { gem: '宝石', crate: '木箱', chest: '金宝箱', wood: '木材', stone: '石头', other: '其他资源' };
 
   // 固定任务。旧版存档继续保留开关、间隔和修墙阈值。
   const DEFAULT_TASKS = [
@@ -23,7 +25,7 @@
     {
       id: 'night',
       name: '黑夜按空格',
-      desc: '黄昏和黑夜按住空格攻击，天亮自动松开',
+      desc: '黑夜按住空格攻击，天亮自动松开',
       enabled: true,
       interval: 500,
       type: 'key',
@@ -42,10 +44,12 @@
     {
       id: 'gather',
       name: '白天自动采集',
-      desc: '白天优先采宝石和箱子，并在外圈采木材和石头，黄昏回城（默认关闭）',
+      desc: '优先宝石和箱子，库存低时补木石。入夜先收尾，再回城。',
       enabled: false,
       interval: 300,
       type: 'gather',
+      woodFloor: 1000,
+      stoneFloor: 1000,
       icon: '🌲'
     },
     {
@@ -65,6 +69,8 @@
     targetSince: 0,
     targetSeenAt: 0,
     lockedTarget: null,
+    nightFinishUntil: 0,
+    attempts: new Map(),
     blacklist: new WeakMap(),
     probeUntil: 0,
     probeCount: 0,
@@ -124,6 +130,7 @@
   let running = false;
   const timers = new Map();
   const stats = new Map();
+  const gatherCounts = new Map();
   const heldKeys = new Set();
   const lastKeyPress = new Map();
   let movementTimer = null;
@@ -251,9 +258,18 @@
         if (typeof prev.enabled === 'boolean') task.enabled = prev.enabled;
         if (Number(prev.interval) >= 100) task.interval = Number(prev.interval);
         if (def.id === 'repair' && prev.condValue) task.condValue = String(prev.condValue);
+        if (def.id === 'gather') {
+          for (const field of Object.values(STOCK_FIELDS)) task[field] = stockFloor(prev[field], def[field]);
+        }
       }
       return task;
     });
+  }
+
+  function stockFloor(value, fallback) {
+    if (value === '' || value == null) return fallback;
+    const number = Number(value);
+    return Number.isSafeInteger(number) && number >= 0 ? number : fallback;
   }
 
   function buildPanel() {
@@ -363,6 +379,11 @@
     } else if (el.classList.contains('sca-threshold')) {
       const v = parseFloat(el.value);
       task.condValue = Number.isFinite(v) && v > 0 && v <= 1 ? String(v) : '0.6';
+    } else if (task.id === 'gather' && el.classList.contains('sca-stock-floor')) {
+      const field = STOCK_FIELDS[el.dataset.resource];
+      if (!Object.hasOwn(STOCK_FIELDS, el.dataset.resource)) return;
+      task[field] = stockFloor(el.value, task[field]);
+      if (e.type === 'change') el.value = String(task[field]);
     } else {
       return;
     }
@@ -389,18 +410,22 @@
           '<span class="sca-count">' + countPrefix(task.type) + s.count + '</span>' +
           '<span class="sca-last">' + (s.last ? esc(timeStr(s.last)) : '—') + '</span>' +
         '</div>' +
+        (task.id === 'gather' ? '<div class="sca-gather-summary">' + esc(gatherSummary()) + '</div>' : '') +
         '<div class="sca-task-opts">' +
           '<label>间隔 <input class="sca-input sca-num sca-interval" type="number" min="100" step="100" value="' + task.interval + '"> ms</label>' +
           (task.id === 'repair'
             ? '<label>阈值 <input class="sca-input sca-num sca-threshold" type="number" min="0.1" max="1" step="0.1" value="' + esc(task.condValue) + '"></label>'
             : '') +
+          (task.id === 'gather' ? Object.entries(STOCK_FIELDS).map(([type, field]) =>
+            '<label>' + RESOURCE_NAMES[type] + '下限 <input class="sca-input sca-num sca-stock-floor" type="number" min="0" step="1" data-resource="' + type + '" value="' + task[field] + '" title="库存低于此值时优先补充，0 表示关闭"></label>'
+          ).join('') : '') +
         '</div>' +
       '</div>'
     );
   }
 
   function countPrefix(type) {
-    if (type === 'gather') return '进度确认 ';
+    if (type === 'gather') return '确认采完 ';
     if (type === 'popup') return '关闭 ';
     if (type === 'miner') return '派出 ';
     return '点击 ';
@@ -425,6 +450,7 @@
     const stateEl = card.querySelector('.sca-state');
     const countEl = card.querySelector('.sca-count');
     const lastEl = card.querySelector('.sca-last');
+    const gatherSummaryEl = card.querySelector('.sca-gather-summary');
     if (stateEl) {
       stateEl.textContent = stateLabel(s.kind);
       stateEl.className = 'sca-state sca-state-' + (s.kind || 'idle');
@@ -434,6 +460,7 @@
       countEl.textContent = countPrefix(t && t.type) + s.count;
     }
     if (lastEl) lastEl.textContent = s.last ? timeStr(s.last) : '—';
+    if (gatherSummaryEl) gatherSummaryEl.textContent = gatherSummary();
     const task = tasks.find((t) => t.id === id);
     if (task) card.classList.toggle('sca-off', !task.enabled);
   }
@@ -624,7 +651,8 @@
   const OUTER_SEARCH_RADIUS = 44;
   const SEARCH_LIMIT = 47;
   const PURSUIT_RADIUS = 56;
-  const resourceKinds = new WeakMap();
+  const resourceTypes = new WeakMap();
+  const seenLoot = new WeakSet();
 
   function isHudVisible(el) {
     return !!el && !el.hidden && !el.classList.contains('hidden');
@@ -650,17 +678,45 @@
     return 'day';
   }
 
-  function resourceKind(el) {
-    const cached = resourceKinds.get(el);
+  function readDaySeconds() {
+    const label = document.querySelector('.h-dtx strong')?.textContent.trim();
+    const match = label?.match(/^(\d+):([0-5]\d)$/);
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+  }
+
+  function readStock(type) {
+    const value = document.querySelector('.h-res .h-rc.' + type + ' > b')?.textContent.replace(/[\s,]/g, '');
+    const match = value?.match(/^(\d+(?:\.\d+)?)([KM])?$/i);
+    return match ? Number(match[1]) * (match[2]?.toUpperCase() === 'M' ? 1000000 : match[2] ? 1000 : 1) : null;
+  }
+
+  function materialShortages(task) {
+    return new Set(Object.entries(STOCK_FIELDS).filter(([type, field]) => {
+      if (!task[field]) return false;
+      const stock = readStock(type);
+      return stock !== null && stock < task[field];
+    }).map(([type]) => type));
+  }
+
+  function resourceIconType(icon) {
+    if (icon?.querySelector('svg path[fill="#c66aff"]')) return 'gem';
+    if (icon?.querySelector('svg rect[fill="#b87a3a"]')) return 'wood';
+    if (icon?.querySelector('svg path[fill="#9a9a9a"]')) return 'stone';
+    return 'other';
+  }
+
+  function resourceType(el) {
+    const cached = resourceTypes.get(el);
     if (cached) return cached;
     // 金宝箱有独立类名，其余类型取游戏在资源标记上绘制的图标特征。
     const icon = el.querySelector(':scope > .d-ic');
-    const preferred = el.classList.contains('chest') || !!icon?.querySelector('svg path[fill="#c66aff"]') ||
-      icon?.querySelector('svg text')?.textContent.trim() === '?';
-    const material = !preferred && icon?.querySelector('svg rect[fill="#b87a3a"], svg path[fill="#9a9a9a"]');
-    const kind = preferred ? 'preferred' : material ? 'material' : 'other';
-    resourceKinds.set(el, kind);
-    return kind;
+    const type = el.classList.contains('chest') ? 'chest' : icon?.querySelector('svg text')?.textContent.trim() === '?' ? 'crate' : resourceIconType(icon);
+    resourceTypes.set(el, type);
+    return type;
+  }
+
+  function isPreferred(type) {
+    return type === 'gem' || type === 'crate' || type === 'chest';
   }
 
   function readMarks() {
@@ -674,7 +730,9 @@
       if (!progress || !el.querySelector(':scope > .d-mkey')) continue;
       // 透明度只在 8 到 14.6 米之间提供精确距离。
       const dist = op >= 0.999 ? 7.5 : op <= 0.451 ? 16 : 8 + 12 * (1 - op);
-      marks.push({ el, ...p, op, dist, progress, tgt: el.classList.contains('tgt'), kind: resourceKind(el) });
+      const type = resourceType(el);
+      const kind = isPreferred(type) ? 'preferred' : Object.hasOwn(STOCK_FIELDS, type) ? 'material' : 'other';
+      marks.push({ el, ...p, op, dist, progress, tgt: el.classList.contains('tgt'), type, kind });
     }
     return marks;
   }
@@ -721,7 +779,7 @@
       holdKey(' ');
     } else if (wasHeld) {
       const phase = readPhase();
-      const nightOwnsSpace = (phase === 'dusk' || phase === 'night') && readHero() &&
+      const nightOwnsSpace = phase === 'night' && readHero() &&
         running && !minerPending(Date.now()) && tasks.some((task) => task.id === 'night' && task.enabled);
       if (!nightOwnsSpace) releaseKey(' ');
     }
@@ -742,6 +800,8 @@
 
   function stopGather() {
     setGatherMode(null);
+    gatherState.nightFinishUntil = 0;
+    gatherState.attempts.clear();
     setMoveKeys();
   }
 
@@ -768,13 +828,82 @@
     return (gatherState.blacklist.get(mark.el) || 0) <= now;
   }
 
+  function gatherSummary() {
+    const types = ['gem', 'crate', 'chest', 'wood', 'stone'];
+    const counts = types.map((type) => RESOURCE_NAMES[type] + ' ' + (gatherCounts.get(type)?.complete || 0));
+    let unconfirmed = 0;
+    let interrupted = 0;
+    for (const result of gatherCounts.values()) {
+      unconfirmed += result.unconfirmed;
+      interrupted += result.interrupted;
+    }
+    return counts.join(' · ') + ' · 待确认 ' + unconfirmed + ' · 中断 ' + interrupted;
+  }
+
+  function recordGatherOutcome(task, type, outcome, detail) {
+    const counts = gatherCounts.get(type) || { complete: 0, unconfirmed: 0, interrupted: 0 };
+    counts[outcome]++;
+    gatherCounts.set(type, counts);
+    if (outcome === 'complete') recordHit(task);
+    const result = { complete: '确认采完', unconfirmed: '待确认', interrupted: '中断' }[outcome];
+    logDiag(task, outcome === 'complete' ? 'hit' : 'skip', RESOURCE_NAMES[type] + ' · ' + result + ' · ' + detail, true);
+  }
+
+  function trackGatherAttempt(mark, now) {
+    const previous = gatherState.attempts.get(mark.el);
+    const existing = previous?.existing || new Set(document.querySelectorAll('.d-fly, .c-banner .c-bsub'));
+    gatherState.attempts.set(mark.el, { type: mark.type, x: mark.x, y: mark.y, at: now, existing });
+  }
+
+  function observeGatherAttempts(task, now) {
+    for (const [el, attempt] of gatherState.attempts) {
+      const age = now - attempt.at;
+      if (el.isConnected && isHudVisible(el)) {
+        if (age > 1200) gatherState.attempts.delete(el);
+        continue;
+      }
+      const wait = attempt.type === 'chest' || attempt.type === 'crate' ? 5200 : 1500;
+      const loot = age <= wait + 700 ? gatherLoot(attempt) : null;
+      if (!loot && age < wait) continue;
+      if (loot) seenLoot.add(loot);
+      recordGatherOutcome(task, attempt.type, loot ? 'complete' : 'unconfirmed', loot ? '游戏显示掉落' : '标记消失，等待实机核对');
+      gatherState.attempts.delete(el);
+      if (gatherState.target === el) setGatherTarget(null, now);
+      if (gatherState.lockedTarget === el) clearGatherLock();
+    }
+  }
+
+  function gatherLoot(attempt) {
+    if (attempt.type === 'chest' || attempt.type === 'crate') {
+      const banner = document.querySelector('.c-banner:not(.hidden) .c-bsub');
+      const text = banner?.textContent || '';
+      const origin = attempt.type === 'chest' ? /金宝箱开出来的|from a golden chest/i : /箱子里开出来的|from a crate/i;
+      return banner && !attempt.existing.has(banner) && !seenLoot.has(banner) && origin.test(text) ? banner : null;
+    }
+    if (attempt.type === 'other') return null;
+    for (const fly of document.querySelectorAll('.d-fly')) {
+      if (attempt.existing.has(fly) || seenLoot.has(fly) || resourceIconType(fly.querySelector('.d-ic')) !== attempt.type) continue;
+      const dx = parseFloat(fly.style.left) / window.innerWidth - attempt.x / 100;
+      const dy = parseFloat(fly.style.top) / window.innerHeight - attempt.y / 100;
+      if (Math.abs(dx) < 0.045 && Math.abs(dy) < 0.10) return fly;
+    }
+    return null;
+  }
+
+  function interruptGatherTarget(task, el, reason) {
+    if (!el) return;
+    if (gatherState.attempts.has(el) && (!el.isConnected || !isHudVisible(el))) return;
+    gatherState.attempts.delete(el);
+    recordGatherOutcome(task, resourceType(el), 'interrupted', reason);
+  }
+
   function skipTarget(task, mark, now, reason) {
     gatherState.blacklist.set(mark.el, now + 15000);
     if (gatherState.target === mark.el) setGatherTarget(null, now);
     if (gatherState.lockedTarget === mark.el) clearGatherLock();
     setGatherAttack(false);
     setMoveKeys();
-    logDiag(task, 'skip', reason + ' · 换目标');
+    interruptGatherTarget(task, mark.el, reason);
   }
 
   function nearestTarget(hero, marks) {
@@ -784,6 +913,7 @@
   }
 
   function chooseRegularTarget(hero, marks, home, city) {
+    if (!marks.length) return null;
     const point = gatherState.searchPoint;
     const center = city?.wall || city?.center;
     const dx = home ? (point ? point.x - home.x * home.dist : home.x) : pxDx(center, hero);
@@ -805,7 +935,7 @@
     return nearestTarget(hero, nearby.filter((mark) => mark.kind === 'material')) || nearestTarget(hero, nearby);
   }
 
-  function collectLocked(task, target, now) {
+  function collectLocked(task, target, now, reason = '采集中 · 游戏已锁定') {
     setMoveKeys();
     gatherState.detourUntil = 0;
     gatherState.anchor = null;
@@ -816,7 +946,6 @@
     const pips = target.progress.querySelectorAll('i.on').length;
     if (gatherState.pips === null || pips < gatherState.pips) {
       gatherState.lastProgressAt = now;
-      if (gatherState.pips !== null) recordHit(task);
     }
     gatherState.pips = pips;
     // 游戏最多显示 12 格。满格的高耐久节点需要更多时间才会显示变化。
@@ -824,8 +953,9 @@
       skipTarget(task, target, now, '锁定后长时间无进度');
       return;
     }
+    trackGatherAttempt(target, now);
     setGatherAttack(true);
-    logDiag(task, 'hit', '采集中 · 游戏已锁定');
+    logDiag(task, 'hit', reason);
   }
 
   function detectStuck(hero, target, now) {
@@ -1033,7 +1163,7 @@
     }
   }
 
-  function approachTarget(task, hero, target, now, rejectedLock) {
+  function approachTarget(task, hero, target, now, rejectedLock, shortage) {
     if (now - gatherState.targetSince >= 15000) {
       skipTarget(task, target, now, '接近目标超时');
       return;
@@ -1056,8 +1186,8 @@
         return;
       }
       setMoveKeys(keys, screenDist(hero, target) < 100 ? 140 : 650);
-      logDiag(task, 'skip', target.kind === 'preferred' ? '贴近宝石或箱子' :
-        target.kind === 'material' ? '贴近木材或石头' : '贴近顺路资源');
+      logDiag(task, 'skip', shortage ? '补库存 · ' + RESOURCE_NAMES[target.type] :
+        '贴近资源 · ' + RESOURCE_NAMES[target.type]);
       return;
     }
 
@@ -1065,6 +1195,7 @@
     setMoveKeys();
     if (!gatherState.probeUntil) gatherState.probeUntil = now + 850;
     if (now < gatherState.probeUntil) {
+      trackGatherAttempt(target, now);
       setGatherAttack(true);
       logDiag(task, 'skip', '近身试探 · 等待游戏锁定');
       return;
@@ -1079,6 +1210,13 @@
     logDiag(task, 'skip', '贴近一步再试');
   }
 
+  function canReachBeforeNight(hero, mark, seconds) {
+    if (seconds === null || mark.tgt) return true;
+    const distance = mark.op >= 0.999 ? Math.min(mark.dist, screenDist(hero, mark) * 0.035) : mark.dist;
+    const approach = Math.max(0, distance - 2.5) / 5;
+    return seconds >= approach + 2;
+  }
+
   function performGather(task) {
     const hero = readHero();
     const phase = readPhase();
@@ -1088,10 +1226,26 @@
       return;
     }
     const now = Date.now();
-    const mode = minerPending(now) ? 'miner' : phase === 'day' ? 'day' : 'return';
+    observeGatherAttempts(task, now);
+    const needMiner = minerPending(now);
+    if (phase !== 'night') gatherState.nightFinishUntil = 0;
+    if (!needMiner && phase === 'night' && gatherState.mode === 'day' && gatherState.lockedTarget) {
+      if (!gatherState.nightFinishUntil) gatherState.nightFinishUntil = now + 6000;
+      const locked = readMarks().find((mark) => mark.tgt && mark.el === gatherState.lockedTarget);
+      if (locked && now < gatherState.nightFinishUntil) {
+        collectLocked(task, locked, now, '入夜 · 收尾 ' + RESOURCE_NAMES[locked.type]);
+        return;
+      }
+    }
+    const mode = needMiner ? 'miner' : phase === 'night' ? 'return' : 'day';
+    const reason = needMiner ? '核验矿工 · 回城' : '夜间回城';
+    if (gatherState.mode === 'day' && mode !== 'day') {
+      for (const el of new Set([gatherState.target, gatherState.lockedTarget])) {
+        interruptGatherTarget(task, el, reason);
+      }
+    }
     setGatherMode(mode);
     if (mode !== 'day') {
-      const reason = mode === 'miner' ? '核验矿工 · 回城' : phase === 'dusk' ? '黄昏回城' : '夜间回城';
       if (walkIntoCity(task, hero, now, reason)) {
         logDiag(task, 'skip', mode === 'miner' ? '在城内核验矿工' : '城内驻守');
       }
@@ -1124,12 +1278,22 @@
     const outsideSearch = !!home && home.dist >= SEARCH_LIMIT;
     const activeLock = marks.find((mark) => mark.tgt);
     const locked = activeLock && targetAvailable(activeLock, now) ? activeLock : null;
-    const selected = marks.find((mark) => mark.el === gatherState.target && targetAvailable(mark, now));
+    const seconds = phase === 'dusk' ? readDaySeconds() : null;
+    let selected = marks.find((mark) => mark.el === gatherState.target && targetAvailable(mark, now));
+    if (selected && !canReachBeforeNight(hero, selected, seconds)) {
+      interruptGatherTarget(task, selected.el, '剩余白天时间不足');
+      setGatherTarget(null, now);
+      selected = null;
+    }
     if (selected) gatherState.targetSeenAt = now;
-    const available = outsideSearch ? [] : marks.filter((mark) => !mark.tgt && targetAvailable(mark, now));
+    const available = outsideSearch ? [] : marks.filter((mark) => !mark.tgt && targetAvailable(mark, now) && canReachBeforeNight(hero, mark, seconds));
+    const shortages = materialShortages(task);
+    const replenishment = shortages.has(selected?.type) ? selected :
+      nearestTarget(hero, available.filter((mark) => shortages.has(mark.type) && mark.dist <= 12));
     const preferred = selected?.kind === 'preferred' ? selected : nearestTarget(hero, available.filter((mark) => mark.kind === 'preferred'));
+    const priority = replenishment || preferred;
     // 已进入攻击范围的木石也要采，其他普通节点只顺手收一击，或打完已开始采的节点。
-    const canCollect = locked && (!preferred || locked.kind !== 'other' || locked.el === gatherState.lockedTarget ||
+    const canCollect = locked && (!priority || locked.kind !== 'other' || locked.el === gatherState.lockedTarget ||
       locked.progress.querySelectorAll('i.on').length === 1);
     if (!canCollect && gatherState.lockedTarget) {
       // 附近资源抢锁时暂停接近计时，解锁后继续原来的目标。
@@ -1138,10 +1302,15 @@
       clearGatherLock();
     }
     const waitingForMark = gatherState.target && !selected && now - gatherState.targetSeenAt < 900;
+    if (!selected && !waitingForMark && gatherState.target && !gatherState.attempts.has(gatherState.target)) {
+      interruptGatherTarget(task, gatherState.target, '资源标记丢失');
+      setGatherTarget(null, now);
+    }
     if (returning || (outsideSearch && !canCollect && (home.dist >= PURSUIT_RADIUS || (!selected && !waitingForMark)))) {
       if (!returning) {
         gatherState.fence = OUTER_SEARCH_RADIUS - 3;
         if (selected) gatherState.blacklist.set(selected.el, now + 15000);
+        interruptGatherTarget(task, gatherState.target, '超出采集范围 · 回到搜索带');
       }
       setGatherAttack(false);
       setGatherTarget(null, now);
@@ -1151,20 +1320,26 @@
     }
     gatherState.fence = 0;
     if (canCollect) {
-      if (preferred && !waitingForMark) setGatherTarget(preferred.el, now);
+      if (priority && !waitingForMark) setGatherTarget(priority.el, now);
       collectLocked(task, locked, now);
       return;
     }
-    if (waitingForMark && (!preferred || resourceKind(gatherState.target) === 'preferred')) {
+    if (waitingForMark && (!priority || isPreferred(resourceType(gatherState.target)))) {
       setGatherAttack(false);
       setMoveKeys();
       logDiag(task, 'skip', '等待已选资源重新显示');
       return;
     }
-    const target = preferred || selected || chooseRegularTarget(hero, available, home, city);
+    const target = priority || selected || chooseRegularTarget(hero, available, home, city);
+    if (selected && target && selected.el !== target.el && !selected.tgt) {
+      interruptGatherTarget(task, selected.el, '库存优先级调整');
+    }
     setGatherTarget(target?.el || null, now);
     if (target) {
-      approachTarget(task, hero, target, now, !!activeLock);
+      approachTarget(task, hero, target, now, !!activeLock, shortages.has(target.type));
+    } else if (seconds !== null && seconds < 4) {
+      setMoveKeys();
+      logDiag(task, 'skip', '临近入夜 · 等待近处资源');
     } else {
       searchForResource(task, hero, home, city, now);
     }
@@ -1341,9 +1516,9 @@
   function performClick(task) {
     if (task.id === 'night') {
       const phase = readPhase();
-      if (!phase || phase === 'day' || !readHero()) {
+      if (phase !== 'night' || !readHero()) {
         if (!gatherState.spaceHeld) releaseKey(task.key);
-        logDiag(task, 'skip', phase === 'day' ? '白天' : '等待游戏标记');
+        logDiag(task, 'skip', phase && phase !== 'night' ? '尚未入夜' : '等待游戏标记');
         return;
       }
       holdKey(task.key);
@@ -1464,7 +1639,7 @@
     el.dispatchEvent(new Ctor(type, payload));
   }
 
-  function logDiag(task, kind, reason) {
+  function logDiag(task, kind, reason, force = false) {
     const now = Date.now();
     const s = stats.get(task.id) || { count: 0, last: 0 };
     s.kind = kind;
@@ -1474,7 +1649,7 @@
 
     const sig = kind + '|' + reason;
     const prev = diagLast.get(task.id);
-    if (prev && prev.sig === sig && now - prev.ts < 5000) return;
+    if (!force && prev && prev.sig === sig && now - prev.ts < 5000) return;
     diagLast.set(task.id, { sig, ts: now });
     diagLog.unshift({ ts: now, name: task.name, kind, reason });
     if (diagLog.length > DIAG_MAX) diagLog.pop();
