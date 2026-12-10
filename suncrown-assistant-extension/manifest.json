@@ -1,15 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Suncrown 辅助面板",
-  "version": "0.9.3",
-  "description": "为 suncrown.tapgame.org 提供页面内定时点击与条件触发辅助。",
+  "version": "0.9.4",
+  "description": "为 suncrown.tapegame.org 提供页面内定时点击与条件触发辅助。",
   "permissions": ["activeTab", "storage"],
-  "host_permissions": ["*://suncrown.tapegame.org/*", "*://suncrown.tapgame.org/*"],
+  "host_permissions": ["https://suncrown.tapegame.org/*"],
   "content_scripts": [
     {
-      "matches": ["*://suncrown.tapegame.org/*", "*://suncrown.tapgame.org/*"],
-      "js": ["content.js"],
-      "css": ["panel.css"],
+      "matches": ["https://suncrown.tapegame.org/*"],
+      "js": ["panel-style.js", "content.js"],
       "run_at": "document_idle",
       "all_frames": false
     }

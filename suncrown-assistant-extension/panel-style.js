@@ -1,3 +1,7 @@
+const SCA_PANEL_STYLE = new CSSStyleSheet();
+SCA_PANEL_STYLE.replaceSync(String.raw`
+:host { display: contents; }
+
 .sca-panel {
   position: fixed;
   top: 96px;
@@ -318,3 +322,4 @@
   pointer-events: none;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
+`);

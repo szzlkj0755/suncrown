@@ -62,8 +62,9 @@
   // 走位任务的内部状态（不持久化）
   const gatherState = {
     target: null,
-    outsideTarget: null,
     targetSince: 0,
+    targetSeenAt: 0,
+    lockedTarget: null,
     blacklist: new WeakMap(),
     probeUntil: 0,
     probeCount: 0,
@@ -71,15 +72,15 @@
     stuckCount: 0,
     detourUntil: 0,
     detourKeys: null,
-    sweepIndex: -1,
-    sweepUntil: 0,
+    searchPoint: null,
     stepUntil: 0,
     lastProgressAt: 0,
     pips: null,
     spaceHeld: false,
     mode: null,
     fence: 0,
-    exitUntil: 0,
+    exiting: false,
+    departedCity: false,
     returnAnchor: null,
     returnSide: 0,
     returnAligned: false,
@@ -130,6 +131,7 @@
   const diagLog = [];
   const diagLast = new Map();
   let condReason = '';
+  let panelRoot = null;
   let panel = null;
   let tasksEl = null;
   let statusDot = null;
@@ -153,7 +155,7 @@
     }
 
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-      if (!msg || typeof msg.type !== 'string') return;
+      if (sender.id !== chrome.runtime.id || !msg || typeof msg.type !== 'string') return;
       switch (msg.type) {
         case 'PING':
           sendResponse({ ok: true, running, taskCount: tasks.length });
@@ -206,7 +208,7 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.altKey && e.shiftKey && (e.key === 's' || e.key === 'S')) {
+      if (e.isTrusted && e.altKey && e.shiftKey && (e.key === 's' || e.key === 'S')) {
         e.preventDefault();
         togglePanelHidden();
       }
@@ -248,6 +250,11 @@
   }
 
   function buildPanel() {
+    // 游戏页面与内容脚本共享文档。控件保留在封闭的树中，页面不能找到或修改它们。
+    const host = document.createElement('div');
+    host.className = 'sca-root';
+    panelRoot = host.attachShadow({ mode: 'closed' });
+    panelRoot.adoptedStyleSheets = [SCA_PANEL_STYLE];
     panel = document.createElement('div');
     panel.className = 'sca-panel';
     panel.innerHTML =
@@ -268,7 +275,8 @@
         '<div class="sca-tasks"></div>' +
       '</div>';
 
-    document.body.appendChild(panel);
+    panelRoot.appendChild(panel);
+    document.body.appendChild(host);
     tasksEl = panel.querySelector('.sca-tasks');
     statusDot = panel.querySelector('.sca-dot');
     runBtn = panel.querySelector('[data-act="run"]');
@@ -281,8 +289,9 @@
   }
 
   function onPanelClick(e) {
+    if (!e.isTrusted) return;
     const actEl = e.target.closest('[data-act]');
-    if (!actEl) return;
+    if (!actEl || !panel.contains(actEl)) return;
     const act = actEl.getAttribute('data-act');
     if (act === 'collapse') {
       panel.classList.toggle('sca-collapsed');
@@ -316,6 +325,7 @@
 
   function onTaskChange(e) {
     const el = e.target;
+    if (!e.isTrusted || !(el instanceof HTMLInputElement) || !tasksEl.contains(el)) return;
     const card = el.closest('[data-id]');
     if (!card) return;
     const task = tasks.find((t) => t.id === card.getAttribute('data-id'));
@@ -586,7 +596,6 @@
 
   // ===== 白天自动采集：使用游戏 HUD 的阶段、投影标记和采集进度 =====
   const MOVE_KEYS = ['w', 'a', 's', 'd'];
-  const SWEEP_DIRECTIONS = ['d', 's', 'a', 'w'];
   const SEARCH_RADIUS = 36;
   const PURSUIT_RADIUS = 56;
 
@@ -682,11 +691,11 @@
     if (gatherState.mode === mode) return;
     gatherState.mode = mode;
     setGatherTarget(null, 0);
-    gatherState.outsideTarget = null;
+    clearGatherLock();
     gatherState.fence = 0;
-    gatherState.exitUntil = 0;
-    gatherState.sweepUntil = 0;
-    gatherState.sweepIndex = -1;
+    gatherState.exiting = false;
+    gatherState.departedCity = false;
+    gatherState.searchPoint = null;
     resetReturnRoute();
     setGatherAttack(false);
   }
@@ -700,12 +709,17 @@
     if (gatherState.target === el) return;
     gatherState.target = el;
     gatherState.targetSince = now;
+    gatherState.targetSeenAt = el ? now : 0;
     gatherState.probeUntil = 0;
     gatherState.probeCount = 0;
     gatherState.stepUntil = 0;
     gatherState.stuckCount = 0;
     gatherState.detourUntil = 0;
     gatherState.anchor = null;
+  }
+
+  function clearGatherLock() {
+    gatherState.lockedTarget = null;
     gatherState.lastProgressAt = 0;
     gatherState.pips = null;
   }
@@ -716,7 +730,8 @@
 
   function skipTarget(task, mark, now, reason) {
     gatherState.blacklist.set(mark.el, now + 15000);
-    setGatherTarget(null, now);
+    if (gatherState.target === mark.el) setGatherTarget(null, now);
+    if (gatherState.lockedTarget === mark.el) clearGatherLock();
     setGatherAttack(false);
     setMoveKeys();
     logDiag(task, 'skip', reason + ' · 换目标');
@@ -726,17 +741,17 @@
     // 相同透明度无法区分远近，用屏幕位移打破平局。只给近处的箱子少量优先权。
     const score = (mark) => mark.dist + Math.min(screenDist(hero, mark) / 150, 2) - (mark.chest && mark.op >= 0.68 ? 2 : 0);
     const available = marks.filter((mark) => !mark.tgt && targetAvailable(mark, now));
-    const best = available.reduce((closest, mark) => (!closest || score(mark) < score(closest) ? mark : closest), null);
-    const current = available.find((mark) => mark.el === gatherState.target);
-    if (current && score(best) >= score(current) - 3) return current;
-    return best;
+    return available.reduce((closest, mark) => (!closest || score(mark) < score(closest) ? mark : closest), null);
   }
 
   function collectLocked(task, target, now) {
-    setGatherTarget(target.el, now);
     setMoveKeys();
     gatherState.detourUntil = 0;
     gatherState.anchor = null;
+    if (gatherState.lockedTarget !== target.el) {
+      clearGatherLock();
+      gatherState.lockedTarget = target.el;
+    }
     const pips = target.progress.querySelectorAll('i.on').length;
     if (gatherState.pips === null || pips < gatherState.pips) {
       gatherState.lastProgressAt = now;
@@ -779,13 +794,28 @@
     logDiag(task, 'skip', '被挡住 · 侧移绕行');
   }
 
-  function sweepSearch(task, now) {
-    if (now >= gatherState.sweepUntil) {
-      gatherState.sweepIndex = (gatherState.sweepIndex + 1) % SWEEP_DIRECTIONS.length;
-      gatherState.sweepUntil = now + 2100;
+  function searchForResource(task, hero, home, city, now) {
+    if (!home) {
+      const center = city.wall || city.center;
+      setMoveKeys(keysInDirection(pxDx(center, hero), pxDy(center, hero)));
+      logDiag(task, 'skip', '离开城墙附近 · 向外搜索');
+      return;
     }
-    setMoveKeys(new Set([SWEEP_DIRECTIONS[gatherState.sweepIndex]]));
-    logDiag(task, 'skip', '搜索资源点');
+    const x = home.x * home.dist;
+    const z = home.z * home.dist;
+    let point = gatherState.searchPoint;
+    if (!point || now >= point.expiresAt || Math.hypot(point.x - x, point.z - z) < 2) {
+      // 已在外面启动时先侧移看一次身边的盲区。从城门出来则直接向外，之后沿外圈换方位。
+      const scanNearby = !point && !gatherState.departedCity && home.dist >= 19 && home.dist < 24;
+      const bearing = (point?.bearing ?? Math.atan2(home.x, home.z)) + (point || scanNearby ? Math.PI / 6 : 0);
+      const radius = scanNearby ? home.dist - 2 : point?.radius === 34 ? 29 : 34;
+      point = { bearing, radius, x: Math.sin(bearing) * radius, z: Math.cos(bearing) * radius, expiresAt: now + 8500 };
+      gatherState.searchPoint = point;
+    }
+    const dx = point.x - x;
+    const dz = point.z - z;
+    setMoveKeys(keysInDirection(dx, dz), Math.hypot(dx, dz) < 8 ? 220 : 650);
+    logDiag(task, 'skip', '沿外圈搜索下一片区域');
   }
 
   function readHome() {
@@ -796,7 +826,7 @@
     if (!distance || !rotation) return null;
     const dist = Number(distance[0]);
     const angle = Number(rotation[1]) * Math.PI / 180;
-    if (!Number.isFinite(angle)) return null;
+    if (!Number.isFinite(dist) || !Number.isFinite(angle)) return null;
     return { dist, x: -Math.sin(angle), z: Math.cos(angle) };
   }
 
@@ -847,7 +877,7 @@
     setMoveKeys(new Set([dx < 0 ? 'a' : 'd']), duration);
   }
 
-  function walkIntoCity(task, hero, now) {
+  function walkIntoCity(task, hero, now, reason) {
     if (insideCity()) {
       resetReturnRoute();
       setMoveKeys();
@@ -857,13 +887,13 @@
     if (home && home.dist > 23) {
       resetReturnRoute();
       setMoveKeys(keysInDirection(-home.x, -home.z));
-      logDiag(task, 'skip', '回城 · 沿箭头走');
+      logDiag(task, 'skip', reason + ' · 沿箭头走');
       return false;
     }
     const city = cityProjection();
     if (city?.center) {
       setMoveKeys(home ? keysInDirection(-home.x, -home.z) : keysToward(hero, city.center));
-      logDiag(task, 'skip', '回城 · 走向营地');
+      logDiag(task, 'skip', reason + ' · 走向营地');
       return false;
     }
     if (home && (!gatherState.returnAligned || home.z <= 0)) {
@@ -875,7 +905,7 @@
         const radial = Math.max(-0.8, Math.min(0.8, (17.5 - home.dist) / 4));
         const side = gatherState.returnSide;
         setMoveKeys(keysInDirection(-side * home.z + radial * home.x, side * home.x + radial * home.z));
-        logDiag(task, 'skip', '回城 · 绕到城门一侧');
+        logDiag(task, 'skip', reason + ' · 绕到城门一侧');
         return false;
       }
     }
@@ -883,7 +913,7 @@
     if (!city) {
       if (home) setMoveKeys(keysInDirection(-home.x, -home.z));
       else setMoveKeys();
-      logDiag(task, 'skip', home ? '回城 · 沿箭头走' : '等待城门或回城箭头');
+      logDiag(task, 'skip', reason + (home ? ' · 沿箭头走' : ' · 等待定位'));
       return false;
     }
     const { wall, gate } = city;
@@ -892,19 +922,19 @@
         (hero.y < wall.y + (gate.y - wall.y) * 0.7 || Math.abs(dx) > 55)) {
       // 已贴在城墙的背面时，先向外走到箭头重新出现。
       setMoveKeys(keysInDirection(pxDx(wall, hero), pxDy(wall, hero)));
-      logDiag(task, 'skip', '回城 · 退到城墙外沿');
+      logDiag(task, 'skip', reason + ' · 退到城墙外沿');
       return false;
     }
     gatherState.returnAligned = true;
     const worldDx = home ? -home.x * home.dist : null;
     if (worldDx === null ? Math.abs(dx) <= 14 : Math.abs(worldDx) <= 0.85) {
       setMoveKeys(new Set(['w']), 220);
-      logDiag(task, 'skip', '回城 · 穿过城门');
+      logDiag(task, 'skip', reason + ' · 穿过城门');
       return false;
     }
     if (now < gatherState.slideUntil) {
       setMoveKeys(new Set([gatherState.slideDir]));
-      logDiag(task, 'skip', '回城 · 贴墙找门');
+      logDiag(task, 'skip', reason + ' · 贴墙找门');
       return false;
     }
     const offset = { x: pxDx(hero, gate), y: pxDy(hero, gate), ts: now };
@@ -916,15 +946,15 @@
       gatherState.slideUntil = now + 850;
       gatherState.slideDir = gatherState.slideDir === 'a' ? 'd' : 'a';
       setMoveKeys(new Set([gatherState.slideDir]));
-      logDiag(task, 'skip', '回城 · 贴墙找门');
+      logDiag(task, 'skip', reason + ' · 贴墙找门');
       return false;
     }
     alignToGate(worldDx === null ? dx : worldDx * window.innerHeight / 32);
-    logDiag(task, 'skip', '回城 · 走向城门');
+    logDiag(task, 'skip', reason + ' · 走向城门');
     return false;
   }
 
-  function leaveCity(task, hero, now) {
+  function leaveCity(task, hero, inCity) {
     const city = cityProjection();
     if (!city) {
       setMoveKeys();
@@ -933,8 +963,7 @@
     }
     const gate = city.gate;
     const dx = gate ? pxDx(hero, gate) : 0;
-    if (now < gatherState.exitUntil || Math.abs(dx) <= 14) {
-      if (now >= gatherState.exitUntil) gatherState.exitUntil = now + 550;
+    if (!inCity || Math.abs(dx) <= 14) {
       setMoveKeys(new Set(['s']));
       logDiag(task, 'skip', '出城 · 穿过城门');
     } else {
@@ -957,9 +986,10 @@
       detour(task, hero, target, now);
       return;
     }
-    if (now < gatherState.stepUntil || target.op < 0.999 || screenDist(hero, target) > 60 || rejectedLock) {
+    const stepping = now < gatherState.stepUntil;
+    if (stepping || target.op < 0.999 || screenDist(hero, target) > 60 || rejectedLock) {
       gatherState.probeUntil = 0;
-      const keys = keysToward(hero, target);
+      const keys = stepping ? keysInDirection(pxDx(hero, target), pxDy(hero, target)) : keysToward(hero, target);
       if (!keys.size && target.op < 0.999) {
         skipTarget(task, target, now, '标记方向无法确认');
         return;
@@ -983,7 +1013,7 @@
     }
     gatherState.probeUntil = 0;
     gatherState.stepUntil = now + 550;
-    setMoveKeys(keysToward(hero, target), 140);
+    setMoveKeys(keysInDirection(pxDx(hero, target), pxDy(hero, target)), 140);
     logDiag(task, 'skip', '贴近一步再试');
   }
 
@@ -999,24 +1029,30 @@
     const mode = minerPending(now) ? 'miner' : phase === 'day' ? 'day' : 'return';
     setGatherMode(mode);
     if (mode !== 'day') {
-      if (walkIntoCity(task, hero, now)) {
+      const reason = mode === 'miner' ? '核验矿工 · 回城' : phase === 'dusk' ? '黄昏回城' : '夜间回城';
+      if (walkIntoCity(task, hero, now, reason)) {
         logDiag(task, 'skip', mode === 'miner' ? '在城内核验矿工' : '城内驻守');
       }
       return;
     }
 
-    if (insideCity() || now < gatherState.exitUntil) {
+    const home = readHome();
+    const inCity = insideCity();
+    if (inCity) gatherState.exiting = true;
+    if (inCity || (gatherState.exiting && !home)) {
       setGatherAttack(false);
       setGatherTarget(null, now);
-      gatherState.outsideTarget = null;
-      leaveCity(task, hero, now);
+      clearGatherLock();
+      leaveCity(task, hero, inCity);
       return;
     }
-    const home = readHome();
-    if (!home && !cityProjection()) {
+    if (gatherState.exiting) gatherState.departedCity = true;
+    gatherState.exiting = false;
+    const city = home ? null : cityProjection();
+    if (!home && !city) {
       setGatherAttack(false);
       setGatherTarget(null, now);
-      gatherState.outsideTarget = null;
+      clearGatherLock();
       setMoveKeys();
       logDiag(task, 'skip', '等待营地定位 · 暂停搜索');
       return;
@@ -1025,19 +1061,23 @@
     const marks = returning ? [] : readMarks();
     const locked = marks.find((mark) => mark.tgt);
     const canCollect = locked && targetAvailable(locked, now);
+    const selected = marks.find((mark) => mark.el === gatherState.target && targetAvailable(mark, now));
+    if (selected) gatherState.targetSeenAt = now;
+    if (!canCollect && gatherState.lockedTarget) {
+      // 附近资源抢锁时暂停接近计时，解锁后继续原来的目标。
+      if (!selected && gatherState.lockedTarget === gatherState.target) setGatherTarget(null, now);
+      else if (gatherState.target) gatherState.targetSince = now;
+      clearGatherLock();
+    }
+    const waitingForMark = gatherState.target && !selected && now - gatherState.targetSeenAt < 900;
     const outsideSearch = !!home && home.dist >= SEARCH_RADIUS;
-    // 金宝箱从 36 米起生成。外圈只继续已经看见并追踪的目标，途中即使先锁定相邻资源也保留原目标。
-    const wanted = outsideSearch ? (gatherState.outsideTarget || gatherState.target) : null;
-    const outsideTarget = wanted && marks.find((mark) => mark.el === wanted && targetAvailable(mark, now));
-    gatherState.outsideTarget = outsideTarget?.el || null;
-    if (returning || (outsideSearch && !canCollect && (!outsideTarget || home.dist >= PURSUIT_RADIUS))) {
+    if (returning || (outsideSearch && !canCollect && (home.dist >= PURSUIT_RADIUS || (!selected && !waitingForMark)))) {
       if (!returning) {
         gatherState.fence = 26;
-        if (outsideTarget) gatherState.blacklist.set(outsideTarget.el, now + 15000);
+        if (selected) gatherState.blacklist.set(selected.el, now + 15000);
       }
       setGatherAttack(false);
       setGatherTarget(null, now);
-      gatherState.outsideTarget = null;
       setMoveKeys(keysInDirection(-home.x, -home.z));
       logDiag(task, 'skip', '超出采集范围 · 沿箭头折返');
       return;
@@ -1047,21 +1087,18 @@
       collectLocked(task, locked, now);
       return;
     }
-    if (gatherState.lastProgressAt) {
-      gatherState.lastProgressAt = 0;
-      gatherState.pips = null;
-      gatherState.targetSince = now;
+    if (waitingForMark) {
+      setGatherAttack(false);
+      setMoveKeys();
+      logDiag(task, 'skip', '等待已选资源重新显示');
+      return;
     }
-    const target = outsideSearch ? outsideTarget : chooseTarget(hero, marks, now);
+    const target = selected || chooseTarget(hero, marks, now);
     setGatherTarget(target?.el || null, now);
     if (target) {
       approachTarget(task, hero, target, now, !!locked);
-    } else if (home && home.dist >= 29) {
-      gatherState.fence = 22;
-      setMoveKeys(keysInDirection(-home.x, -home.z));
-      logDiag(task, 'skip', '外围没有资源 · 向营地折返');
     } else {
-      sweepSearch(task, now);
+      searchForResource(task, hero, home, city, now);
     }
     // 试探跨多个采样周期，期间保留空格。走位时立即松开。
     if (!target || !gatherState.probeUntil || now >= gatherState.probeUntil) setGatherAttack(false);
@@ -1128,7 +1165,7 @@
       // 白天采集开启时，由它统一控制移动键。
       if (!tasks.some((item) => item.id === 'gather' && item.enabled)) {
         minerState.walking = true;
-        walkIntoCity(task, hero, now);
+        walkIntoCity(task, hero, now, '核验矿工 · 回城');
       } else {
         logDiag(task, 'skip', '等候回城核验矿工');
       }
@@ -1413,7 +1450,7 @@
 
   function makeDraggable(handle, target) {
     handle.addEventListener('mousedown', (e) => {
-      if (e.target.closest('.sca-icon-btn')) return;
+      if (!e.isTrusted || e.target.closest('.sca-icon-btn')) return;
       const rect = target.getBoundingClientRect();
       const startX = e.clientX;
       const startY = e.clientY;
@@ -1424,12 +1461,14 @@
       target.style.top = top + 'px';
       e.preventDefault();
       const move = (ev) => {
+        if (!ev.isTrusted) return;
         const maxLeft = window.innerWidth - target.offsetWidth - 4;
         const maxTop = window.innerHeight - target.offsetHeight - 4;
         target.style.left = Math.max(4, Math.min(maxLeft, left + ev.clientX - startX)) + 'px';
         target.style.top = Math.max(4, Math.min(maxTop, top + ev.clientY - startY)) + 'px';
       };
-      const up = () => {
+      const up = (ev) => {
+        if (!ev.isTrusted) return;
         document.removeEventListener('mousemove', move);
         document.removeEventListener('mouseup', up);
       };
@@ -1443,10 +1482,11 @@
   }
 
   function toast(message) {
+    if (!panelRoot) return;
     const el = document.createElement('div');
     el.className = 'sca-toast';
     el.textContent = message;
-    document.body.appendChild(el);
+    panelRoot.appendChild(el);
     setTimeout(() => {
       if (el.parentNode) el.parentNode.removeChild(el);
     }, 1800);
