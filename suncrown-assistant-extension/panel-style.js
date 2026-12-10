@@ -136,6 +136,12 @@ SCA_PANEL_STYLE.replaceSync(String.raw`
   font-size: 11px;
 }
 
+.sca-pause {
+  margin: 0 0 8px;
+  color: #e5a63a;
+  font-size: 11px;
+}
+
 .sca-diag {
   margin-bottom: 10px;
   max-height: 168px;

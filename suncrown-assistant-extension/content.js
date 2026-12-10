@@ -2,7 +2,6 @@
   'use strict';
 
   const STORAGE_KEY = 'sca_tasks_v1';
-  const RUN_KEY = 'sca_running_v1';
   const HIDDEN_KEY = 'sca_panel_hidden_v1';
   const STOCK_FIELDS = { wood: 'woodFloor', stone: 'stoneFloor' };
   const RESOURCE_NAMES = { gem: '宝石', crate: '木箱', chest: '金宝箱', wood: '木材', stone: '石头', other: '其他资源' };
@@ -54,8 +53,8 @@
     },
     {
       id: 'popup',
-      name: '自动点弹窗',
-      desc: '出现「知道了 / 关闭 / 好的」这类提示时自动点掉',
+      name: '关闭教程提示',
+      desc: '自动关闭游戏教程提示',
       enabled: true,
       interval: 900,
       type: 'popup',
@@ -128,6 +127,7 @@
   const DIAG_MAX = 20;
   let tasks = [];
   let running = false;
+  let pauseNotice = '';
   const timers = new Map();
   const stats = new Map();
   const gatherCounts = new Map();
@@ -144,19 +144,21 @@
   let statusDot = null;
   let runBtn = null;
   let diagEl = null;
+  let pauseEl = null;
+  const gameNoticeObserver = new MutationObserver(() => {
+    if (running) pauseIfBlocked();
+  });
 
   init();
 
   async function init() {
     try {
-      const data = await chrome.storage.local.get([STORAGE_KEY, RUN_KEY, HIDDEN_KEY]);
+      const data = await chrome.storage.local.get([STORAGE_KEY, HIDDEN_KEY]);
       tasks = loadTasks(data[STORAGE_KEY]);
       saveTasks();
-      running = !!data[RUN_KEY];
       buildPanel();
       render();
       if (data[HIDDEN_KEY]) panel.classList.add('sca-hidden');
-      if (running) startAll();
     } catch (err) {
       console.warn('[SCA] init failed', err);
     }
@@ -165,40 +167,20 @@
       if (sender.id !== chrome.runtime.id || !msg || typeof msg.type !== 'string') return;
       switch (msg.type) {
         case 'PING':
-          sendResponse({ ok: true, running, taskCount: tasks.length });
-          break;
-        case 'TOGGLE_PANEL':
-          togglePanelHidden();
-          sendResponse({ ok: true });
+          sendResponse({ ok: true, running, taskCount: tasks.length, pauseNotice });
           break;
         case 'SHOW_PANEL':
           showPanel();
           sendResponse({ ok: true });
-          break;
-        case 'TOGGLE_RUNNING':
-          setRunning(!running);
-          sendResponse({ ok: true, running });
-          break;
-        case 'START':
-          setRunning(true);
-          sendResponse({ ok: true, running });
-          break;
-        case 'STOP':
-          setRunning(false);
-          sendResponse({ ok: true, running });
           break;
         default:
           sendResponse({ ok: false, error: 'unknown message' });
       }
     });
 
-    // 跨标签页同步：任一标签页改了托管开关 / 任务 / 显隐，其他标签页跟随
+    // 跨标签页同步任务与显隐设置，运行状态属于当前页面。
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local' || !panel) return;
-      if (changes[RUN_KEY] && typeof changes[RUN_KEY].newValue === 'boolean') {
-        const next = changes[RUN_KEY].newValue;
-        if (next !== running) applyRunning(next, true);
-      }
       if (changes[STORAGE_KEY] && Array.isArray(changes[STORAGE_KEY].newValue)) {
         const next = loadTasks(changes[STORAGE_KEY].newValue);
         if (JSON.stringify(next) !== JSON.stringify(tasks)) {
@@ -206,7 +188,7 @@
           tasks = next;
           if (!minerWasEnabled && minerEnabled()) resetMinerCheck();
           render();
-          if (running) startAll();
+          if (running && !pauseIfBlocked()) startAll();
         }
       }
       if (changes[HIDDEN_KEY] && typeof changes[HIDDEN_KEY].newValue === 'boolean') {
@@ -222,16 +204,28 @@
         togglePanelHidden();
         return;
       }
-      if (running && !e.altKey && !e.ctrlKey && !e.metaKey && (MOVE_KEYS.includes(key) || key === ' ') &&
+      if (running && !e.altKey && !e.ctrlKey && !e.metaKey &&
+          (MOVE_KEYS.includes(key) || key === ' ' || key.startsWith('arrow') || key === 'escape') &&
           !e.target.closest?.('input, textarea, select, button, [contenteditable], .sca-root')) {
         setRunning(false, '已手动接管，托管已暂停');
       }
-    });
+    }, true);
 
-    // 游戏在失焦 / 页面隐藏 / Meta 键时会清空自身按键状态，同步清理并定期补发 keydown
-    window.addEventListener('blur', syncHeldKeys);
+    document.addEventListener('pointerdown', (e) => {
+      if (running && e.isTrusted && !e.composedPath().includes(panelRoot.host)) {
+        setRunning(false, '已手动接管，托管已暂停');
+      }
+    }, true);
+    const pauseBackground = () => {
+      if (running) setRunning(false, '游戏页面已离开前台，托管已暂停');
+    };
+    window.addEventListener('blur', pauseBackground);
+    window.addEventListener('pagehide', pauseBackground);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) syncHeldKeys();
+      if (document.hidden) pauseBackground();
+    });
+    window.addEventListener('offline', () => {
+      if (running) setRunning(false, '浏览器已离线，托管已暂停');
     });
     window.addEventListener('keyup', (e) => {
       const key = String(e.key || '').toLowerCase();
@@ -252,7 +246,9 @@
     const old = Array.isArray(saved) ? saved : [];
     return DEFAULT_TASKS.map((def) => {
       const prev = old.find((t) => t && t.id === def.id) ||
-        old.find((t) => t && (t.name === def.name || (def.id === 'repair' && t.name === '防守·智能修墙')));
+        old.find((t) => t && (t.name === def.name ||
+          (def.id === 'repair' && t.name === '防守·智能修墙') ||
+          (def.id === 'popup' && t.name === '自动点弹窗')));
       const task = Object.assign({}, def);
       if (prev) {
         if (typeof prev.enabled === 'boolean') task.enabled = prev.enabled;
@@ -294,6 +290,7 @@
           '<button class="sca-btn" data-act="clearAll">全清除</button>' +
           '<button class="sca-btn" data-act="diag">诊断</button>' +
         '</div>' +
+        '<div class="sca-pause" role="status" hidden></div>' +
         '<div class="sca-diag" style="display:none;"></div>' +
         '<div class="sca-tasks"></div>' +
       '</div>';
@@ -304,6 +301,7 @@
     statusDot = panel.querySelector('.sca-dot');
     runBtn = panel.querySelector('[data-act="run"]');
     diagEl = panel.querySelector('.sca-diag');
+    pauseEl = panel.querySelector('.sca-pause');
     panel.addEventListener('click', onPanelClick);
     tasksEl.addEventListener('change', onTaskChange);
     tasksEl.addEventListener('input', onTaskChange);
@@ -322,7 +320,7 @@
     } else if (act === 'hide') {
       hidePanel();
     } else if (act === 'run') {
-      toggleRunning();
+      setRunning(!running);
     } else if (act === 'selectAll' || act === 'clearAll') {
       setAllEnabled(act === 'selectAll');
     } else if (act === 'diag') {
@@ -465,27 +463,20 @@
     if (task) card.classList.toggle('sca-off', !task.enabled);
   }
 
-  function setRunning(next, notice) {
-    running = !!next;
-    chrome.storage.local.set({ [RUN_KEY]: running });
-    applyRunning(running, !!notice);
-    if (notice) toast(notice);
-  }
-
-  function applyRunning(next, quiet) {
-    running = !!next;
+  function setRunning(next, notice = '') {
+    pauseNotice = next ? automationBlockReason() : notice;
+    running = next && !pauseNotice;
     if (running) {
       resetMinerCheck();
       startAll();
+      // 游戏将账号接管和登录校验等浮层挂在 body 上。
+      gameNoticeObserver.observe(document.body, { childList: true });
     } else {
+      gameNoticeObserver.disconnect();
       stopAll();
     }
     updateStatusUI();
-    if (!quiet) toast(running ? '已开始' : '已停止');
-  }
-
-  function toggleRunning() {
-    setRunning(!running);
+    toast(pauseNotice || (running ? '已开始' : '已停止'));
   }
 
   function updateStatusUI() {
@@ -493,6 +484,8 @@
     statusDot.classList.toggle('sca-on', running);
     runBtn.textContent = running ? '停止托管' : '开始托管';
     runBtn.classList.toggle('sca-danger', running);
+    pauseEl.textContent = pauseNotice;
+    pauseEl.hidden = !pauseNotice;
   }
 
   function startAll() {
@@ -516,14 +509,29 @@
     timers.delete(id);
   }
 
-  function gamePauseNotice() {
-    if (document.querySelector('.takeover .tk-card')?.getClientRects().length) {
+  function hasVisibleNotice(selector) {
+    return Array.from(document.querySelectorAll(selector)).some((el) =>
+      el.getClientRects().length && window.getComputedStyle(el).visibility !== 'hidden');
+  }
+
+  function automationBlockReason() {
+    if (!contextAlive()) return '扩展已重载，请刷新游戏页面';
+    if (document.hidden || !document.hasFocus()) return '游戏页面已离开前台，托管已暂停';
+    if (!navigator.onLine) return '浏览器已离线，托管已暂停';
+    if (hasVisibleNotice('.takeover .tk-card')) {
       return '游戏提示账号在另一设备使用，托管已暂停';
     }
-    if (document.querySelector('.lg-wrap .lg-card')?.getClientRects().length) {
+    if (hasVisibleNotice('.lg-wrap .lg-card, iframe[src^="https://challenges.cloudflare.com/"]')) {
       return '游戏显示登录或真人验证，托管已暂停';
     }
+    if (hasVisibleNotice('[role="alertdialog"]')) return '游戏有待处理的提醒，托管已暂停';
     return '';
+  }
+
+  function pauseIfBlocked() {
+    const reason = automationBlockReason();
+    if (reason) setRunning(false, reason);
+    return Boolean(reason);
   }
 
   function schedule(task, initialDelay) {
@@ -533,18 +541,8 @@
       timers.delete(task.id);
       if (!running) return;
       const current = tasks.find((t) => t.id === task.id);
-      if (!contextAlive()) {
-        stopAll();
-        return;
-      }
-      if (!current || !current.enabled) return;
+      if (pauseIfBlocked() || !current || !current.enabled) return;
       try {
-        const notice = gamePauseNotice();
-        if (notice) {
-          logDiag(current, 'skip', notice);
-          setRunning(false, notice);
-          return;
-        }
         if (current.type === 'miner') performMiner(current);
         else if (current.type === 'gather') performGather(current);
         else if (minerPending(Date.now())) {
@@ -1459,46 +1457,11 @@
     logDiag(task, 'skip', '已请求派出 · 等待确认');
   }
 
-  // ===== 弹窗：只点「知道了 / 以后再说 / 关闭」这类安全按钮，绝不点购买、领取 =====
-  const POPUP_RANK = [
-    /^(知道了|我知道了|知道啦|知道了！)$/,
-    /^(以后再说|稍后再说|下次再说|以后|稍后)$/,
-    /^(关闭|关掉|返回)$/,
-    /^(好的|好)$/,
-    /^(取消)$/,
-    /^[×✕xX]$/
-  ];
-
-  function popupRank(text) {
-    for (let i = 0; i < POPUP_RANK.length; i++) {
-      if (POPUP_RANK[i].test(text)) return i;
-    }
-    return -1;
-  }
-
-  function popupButtons() {
-    const out = [];
-    document.querySelectorAll('button, [role="button"]').forEach((el) => {
-      if (!el.isConnected) return;
-      if (el.closest('.sca-panel') || el.closest('.d-camp')) return;
-      // 先用廉价的 textContent 过滤，避免对每个按钮都触发 innerText 重排
-      const text = String(el.textContent || '').replace(/\s+/g, '');
-      const rank = popupRank(text);
-      if (rank < 0) return;
-      const rect = el.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      if (rect.bottom < 0 || rect.top > window.innerHeight) return;
-      if (!isEnabled(el)) return;
-      out.push({ el, text, rank, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, area: rect.width * rect.height });
-    });
-    out.sort((a, b) => (a.rank - b.rank) || (b.area - a.area));
-    return out;
-  }
-
   function performPopup(task) {
-    const cands = popupButtons();
-    if (!cands.length) {
-      logDiag(task, 'skip', '没有待关闭的弹窗');
+    const button = document.querySelector('.h-tip:not(.hidden) > button.h-tipok');
+    const rect = button?.getBoundingClientRect();
+    if (!rect?.width || !rect.height || !isEnabled(button)) {
+      logDiag(task, 'skip', '没有待关闭的教程提示');
       return;
     }
     const now = Date.now();
@@ -1506,11 +1469,10 @@
       logDiag(task, 'skip', '刚点过弹窗');
       return;
     }
-    const best = cands[0];
     popupState.lastClick = now;
-    fireMouseClick(best.el, best.x + rand(-3, 3), best.y + rand(-2, 2));
+    fireMouseClick(button, rect.left + rect.width / 2, rect.top + rect.height / 2);
     recordHit(task);
-    logDiag(task, 'hit', '已点弹窗 · ' + best.text);
+    logDiag(task, 'hit', '已关闭教程提示');
   }
 
   function performClick(task) {
