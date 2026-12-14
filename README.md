@@ -1,8 +1,10 @@
 # Suncrown Assistant
 
-一个为 [Suncrown](https://suncrown.tapegame.org/) 制作的浏览器辅助面板。它在游戏页面右侧添加一个可拖动的小面板，把日常那些重复的点击按规则代劳；每一项功能都是独立开关，随时手动接管。
+一个为 [Suncrown（烈日王城）](https://suncrown.tapegame.org/) 制作的浏览器辅助面板。它在游戏页面右侧添加一个可拖动的小面板，把日常那些重复的点击按规则代劳；每一项功能都是独立开关，随时手动接管。
 
-A small browser panel for [Suncrown](https://suncrown.tapegame.org/). It adds a draggable panel to the game page and takes care of routine repetitive clicks, with an independent switch for every task and instant manual takeover.
+A small browser panel for [Suncrown (烈日王城)](https://suncrown.tapegame.org/). It adds a draggable panel to the game page and takes care of routine repetitive clicks, with an independent switch for every task and instant manual takeover.
+
+> 游戏名称：Suncrown（官方英文名）／烈日王城（中文名）。本项目与游戏官方无关。
 
 支持 Chrome / Edge（Manifest V3），中英双语，无需修改任何游戏文件。
 
@@ -34,7 +36,7 @@ A small browser panel for [Suncrown](https://suncrown.tapegame.org/). It adds a 
 
 - Chrome 或 Edge 桌面版（版本支持 Manifest V3，Chrome 88+）。
 - 无需 Node.js、无需构建步骤——扩展是纯静态文件，直接加载目录即可。
-- 一个 Suncrown 游戏账号，且能访问 `https://suncrown.tapegame.org/`。
+- 一个 Suncrown（烈日王城）游戏账号，且能访问 `https://suncrown.tapegame.org/`。
 
 ### 安装步骤
 
@@ -131,7 +133,7 @@ suncrown/
 
 ## 免责声明
 
-本项目为个人兴趣作品，与 Suncrown 游戏官方无关。使用扩展即表示你理解：账号安全由你自己负责，请勿把任务间隔调得过低。
+本项目为个人兴趣作品，与 Suncrown（烈日王城）游戏官方无关。使用扩展即表示你理解：账号安全由你自己负责，请勿把任务间隔调得过低。
 
 ## 更新日志
 
