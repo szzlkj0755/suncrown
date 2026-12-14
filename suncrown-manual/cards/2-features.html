@@ -4,50 +4,73 @@
 <meta charset="utf-8">
 <link rel="stylesheet" href="../style.css">
 <style>
-  .cards { display:flex; gap:20px; margin-top:34px; }
+  .card { padding:38px 56px; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr); gap:10px 14px; margin-top:18px; height:400px; }
   .f {
-    flex:1; border:1px solid rgba(30,60,100,.13); border-radius:16px;
+    border:1px solid rgba(30,60,100,.13); border-radius:12px;
     background:linear-gradient(180deg, rgba(255,255,255,.95), rgba(255,255,255,.7));
-    box-shadow: 0 8px 22px rgba(30,55,90,.05);
-    padding:24px 24px; min-height:290px;
+    box-shadow: 0 5px 14px rgba(30,55,90,.05);
+    padding:12px 15px;
   }
-  .f .ico { font-size:38px; line-height:1; }
-  .f h3 { font-size:26px; margin-top:20px; color:#16243a; }
-  .f .rule { font-size:15px; color:#0e8f66; margin-top:14px; font-weight:800; letter-spacing:.5px; }
-  .f p { font-size:17px; line-height:1.75; color:#52647c; margin-top:16px; }
-  .f .meta { margin-top:20px; font-size:14px; color:#6b7d95; border-top:1px solid rgba(30,60,100,.1); padding-top:15px; }
-  .warn { margin-top:20px; display:flex; gap:12px; align-items:flex-start; font-size:16px; color:#9a6314; background:rgba(245,170,50,.1); border:1px solid rgba(220,150,30,.28); border-radius:10px; padding:14px 18px; }
+  .f .ico { font-size:22px; line-height:1; }
+  .f h3 { font-size:17px; margin-top:6px; color:#16243a; }
+  .f .rule { font-size:12px; color:#0e8f66; margin-top:5px; font-weight:800; }
+  .f p { font-size:12.5px; line-height:1.5; color:#52647c; margin-top:7px; }
+  .f .meta { margin-top:8px; font-size:11px; color:#6b7d95; border-top:1px solid rgba(30,60,100,.1); padding-top:6px; }
+  .warn { margin-top:14px; display:flex; gap:10px; align-items:center; font-size:12.5px; color:#9a6314; background:rgba(245,170,50,.1); border:1px solid rgba(220,150,30,.28); border-radius:9px; padding:9px 16px; }
+  .footer { bottom:26px; padding-top:12px; font-size:14px; }
 </style>
 </head>
 <body>
 <div class="card">
-  <div class="sec-title">内置的三个功能</div>
-  <div class="sec-desc">固定三项，无需点选或识别；每项可单独开关、调间隔，支持全选 / 全清除</div>
+  <div class="sec-title">六个开关，每项各管各的</div>
+  <div class="sec-desc">点选目标、自动识别那些花活早期就砍了——用了几次发现自己根本不用。</div>
   <div class="cards">
     <div class="f">
       <div class="ico">🛡️</div>
-      <h3>防守 · 智能修墙</h3>
-      <div class="rule">条件：围墙血量 / 上限 &lt; 60%</div>
-      <p>读取 Repair 按钮上的「当前/上限」数值，低于阈值才点击，避免满血时浪费操作。</p>
-      <div class="meta">默认间隔 2000ms · 仅按钮可用时点击</div>
+      <h3>智能修墙</h3>
+      <div class="rule">血量低于 60% 才修</div>
+      <p>读取 Repair 按钮上的「当前/上限」，低于阈值才点，满血不浪费操作。</p>
+      <div class="meta">默认 2000ms · 仅按钮可用时点击</div>
     </div>
     <div class="f">
       <div class="ico">🌙</div>
-      <h3>黑夜 · 自动按空格</h3>
-      <div class="rule">条件：页面出现「黑夜 / 天快黑了」</div>
-      <p>入夜后帮忙按住空格进行攻击与采集，天亮松开。切换窗口或标签页后会自动恢复按键。</p>
-      <div class="meta">默认间隔 500ms · 失焦自愈</div>
+      <h3>黑夜驻守</h3>
+      <div class="rule">黄昏提示 → 入夜按空格</div>
+      <p>看到游戏的黄昏提示就从南门回城，到城内北侧驻守，入夜才按空格，天亮松开。</p>
+      <div class="meta">按黄昏提示触发 · 失焦自动重同步</div>
     </div>
     <div class="f">
       <div class="ico">⛏️</div>
-      <h3>矿工 · 自动按 K</h3>
-      <div class="rule">条件：页面出现「派矿工采集」</div>
-      <p>检测到派工提示就按一次 K；按钮变成「召回矿工」后不再触发，不会来回反复切换。</p>
-      <div class="meta">默认间隔 1500ms · 单次点按</div>
+      <h3>矿工采集</h3>
+      <div class="rule">每天开始时先城内核验</div>
+      <p>先在城内核验矿工，确认游戏按钮变了才计数；不会来回反复切换。</p>
+      <div class="meta">单次点按 · 确认后才计数</div>
+    </div>
+    <div class="f">
+      <div class="ico">🌾</div>
+      <h3>白天采集</h3>
+      <div class="rule">优先宝石和箱子</div>
+      <p>沿城墙外侧往北找资源，木石低了先补，看到黄昏提示就回城。</p>
+      <div class="meta">默认关闭 · 库存下限可调</div>
+    </div>
+    <div class="f">
+      <div class="ico">🏰</div>
+      <h3>自动升城堡</h3>
+      <div class="rule">用游戏显示的等级确认</div>
+      <p>在城内用游戏显示的材料升级，以 HUD 等级确认结果，同一级只提交一次。</p>
+      <div class="meta">默认关闭 · 高等级含宝石</div>
+    </div>
+    <div class="f">
+      <div class="ico">🔕</div>
+      <h3>关闭普通通知</h3>
+      <div class="rule">教程 / 欢迎 / 更新</div>
+      <p>按游戏自己的确认按钮关闭普通通知；需要玩家选择的弹窗留给玩家处理。</p>
+      <div class="meta">默认开启 · 不碰选择项</div>
     </div>
   </div>
-  <div class="warn"><span>✅</span><span>工具栏「全选 / 全清除」一键开关全部功能；每个功能卡片前也有独立开关，可按需只用其中一两个。</span></div>
-  <div class="footer"><span class="brand">SUNCROWN · 功能一览</span><span class="badge">三任务可独立启停</span></div>
+  <div class="warn"><span>✅</span><span>工具栏可全选 / 全清除。「诊断」会写明每个任务为何执行或跳过——按钮没亮、文本没匹配、数值没达标。</span></div>
+  <div class="footer"><span class="brand">SUNCROWN · 六项任务</span><span class="badge">每项可独立开关</span></div>
 </div>
 </body>
 </html>

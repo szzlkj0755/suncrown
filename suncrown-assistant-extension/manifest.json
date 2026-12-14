@@ -1,20 +1,20 @@
 {
   "manifest_version": 3,
-  "name": "Suncrown 辅助面板",
-  "version": "0.9.10",
-  "description": "为 suncrown.tapegame.org 提供页面内定时点击与条件触发辅助。",
+  "name": "Suncrown Assistant",
+  "version": "0.9.20",
+  "description": "Adds an in-game assistant panel to suncrown.tapegame.org.",
   "permissions": ["activeTab", "storage"],
   "host_permissions": ["https://suncrown.tapegame.org/*"],
   "content_scripts": [
     {
       "matches": ["https://suncrown.tapegame.org/*"],
-      "js": ["panel-style.js", "content.js"],
+      "js": ["i18n.js", "panel-style.js", "content.js"],
       "run_at": "document_idle",
       "all_frames": false
     }
   ],
   "action": {
-    "default_title": "Suncrown 辅助面板",
+    "default_title": "Suncrown Assistant",
     "default_popup": "popup.html"
   }
 }

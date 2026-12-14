@@ -1,72 +1,189 @@
-【个人口吻版 · 中文】
+============================================================
+发 X（推特）文案 · 更新版 2026-12-11
+对应扩展版本：v0.9.17（含中英双语）
+============================================================
 
-玩 Suncrown 玩到后面，修墙、派矿工、晚上按空格这些操作实在太机械了，就自己写了个浏览器面板省点手。
+############################################################
+# ★ 第一条主帖 · 直接可发（中文版 · 已订阅 X Premium）      #
+############################################################
 
-现在里面就固定三个东西，没别的：
-- 围墙低于 60% 才修，不瞎点
-- 天一黑帮忙按住空格，天亮松开
-- 看到「派矿工采集」就按一下 K
+【发布操作】
+1. 新开一条 post（不是回复），正文粘贴下面中文全文。
+2. 依次附图 4 张（顺序已排好，均为中文 v0.9.17）：
+   images/X-1-cover.png → X-5-tips.png → X-2-features.png → X-4-stability.png
+   （游戏截图里的玩家 ID 已全部打码，见文末隐私说明。）
+3. 不要加任何「点赞/转发/关注」的话；标签已放在正文末尾。
+4. 发完即可，别在评论区重复贴链接求互动。
 
-每项前面有独立开关，想只用其中一个也行；工具栏有全选 / 全清除，一键开关全部。点选目标、自动识别那些花活都砍了，越用越觉得没必要。
+【正文 · 直接复制】
+---
+边玩 Suncrown 边给自己写了个小面板，就想省掉那几下重复点击。
 
-还有个心得：武器尽量选远程。翻了下游戏数据，近战只能打 2~3.6 米，弓弩法杖能打 11~16 米。英雄不会自己走位，站远点怪还没近身就死了，主角少挨打、墙也少修。弩最远 16 米，前期有弓就够用。
+六个功能，每项独立开关：修墙、夜间驻守、矿工、白天采集、升城堡、关通知。
+点选目标、自动识别那些花活砍了——根本用不上。
 
-中间踩了个挺烦的坑：切出去干点别的再回来，面板看着在跑，其实早就不动了。查了下是游戏在窗口失焦时会清掉自己的按键状态，我这边还傻傻以为空格一直按着。现在加了自动重同步，切回来最多一秒就恢复，不用再手动停了开、开了停。
+翻了下游戏数据，最有用的一条：近战只能打 2~3.6 米，弓弩法杖能打到 11~16 米。
+英雄不会自己走位，站远点怪没近身就死了，少挨打也少修墙。
 
-后来又补了两个用着顺手的东西：一是多开标签页时状态会同步，弹窗能一次控制全部；二是面板里加了「诊断」，没动作会直接告诉你原因——按钮没亮、文本没匹配、数值没达标，不用再猜。
+踩过的坑也修了：切出去再回来面板卡住、黄昏回城太早，现在都按游戏自己的提示走。
+面板加了「诊断」，任务跳过会写明原因，顺手做了中英切换。
 
-Chrome / Edge 都能用，扩展目录直接加载就行。图里是界面和用法。
+Chrome / Edge 加载扩展目录就能用。边做边发，还在改。
 
 （自己的号自己负责，别把间隔调太狠。）
 
-#Chrome扩展 #折腾记录 #WebDev
+#独立开发 #Chrome扩展 #前端
+---
+
+【隐私 · 已处理】
+- 配图用的游戏截图是 screenshot_masked.jpg：左上玩家名、城堡旗帜、城门中央、
+  底部串号、左侧队伍名均已打码，肉眼不可辨。
+- 封面卡片只裁剪截图的右侧面板区域，本身不含玩家名。
+- 正文与图片均不含你的游戏 ID / 账号名，可放心发布。
+- 英文版文案与配图留档在 cards/en/，想换回英文随时可用。
+
+【先看清前提：2026 年 X 的收益规则已经换了】
+- 旧的 Creator Revenue Sharing（广告分成）已于 2026-09-07 退出，
+  现在是 Original Content Rewards（原创内容奖励）。网上大量「每百万
+  曝光 X 美元」的教程还在讲旧制，照着写没用。
+- 收益 ≠ 浏览量。X 只对「合格曝光」付钱：Premium 订阅用户 + 主页
+  时间线（For You/Following）+ 帖子至少半屏可见 + 同一账号只算一次。
+  回复里的曝光、非订阅用户、搜索和站外导流带来的浏览，基本不计钱。
+- 门槛（申请时需同时满足）：有效 Premium（Basic 不算，最便宜的合格
+  入口约 $80/年）、至少 500 个认证粉丝、过去 90 天 ≥ 50 万次来自认证
+  用户的主页时间线曝光（回复不算）、18 岁以上、账号状态正常。
+  双周结算，满 $30 才打款。X 不公开单价，创作者实测约 $1.05–1.23 /
+  千次合格曝光。
+- 硬约束：中国大陆不在 OPEN COUNTRIES 名单内，收款要 Stripe（美国以外）
+  或 X Money（美国）。若账号地区/收款不在名单，写得再好也拿不到钱，
+  先把资格搞定再谈写法。
+
+【为了拿收益，推文最好怎么写 —— 核心结论】
+1. 把「原创过程」当主角，别把「工具说明书」当主角。
+   新制奖励的是你自己做、带你自己声音的内容：自己翻的数据、自己踩的
+   坑、自己的判断。本条里最有价值的原创素材有两块：武器射程的实测数字、
+   失焦后按键不同步的排查过程。这两块别人抄不走，是拿收益的真正资产。
+   功能清单只是佐证，写成「就六个开关、各管各的」即可，别堆参数。
+2. 受众要挑 Premium 密度高的。决定收入的是「Premium 观众规模」而不是
+   粉丝数。开发者 / 独立开发者 / 做小工具的人群订阅比例最高，所以英文
+   版升为主帖，用 #buildinpublic 这类开发者标签，讲「我在做一个东西」
+   的连载，比泛游戏受众更容易拿到合格曝光。
+3. 全文不发「点赞/转发/关注/收藏」任何诱导。这是明令违规，12 月初有一
+   大批账号因 spam、非原创被暂停收益，别踩。
+4. 不自我定性为自动化/挂机工具，不写 AFK、automation、bot。新规把
+   「自动化工具发布、机器人」列为违规。用「面板 / 省点手 / 帮忙按住」
+   描述具体动作，并保留「手动点开始、自己评估、间隔别调太狠」。
+5. 完整内容放主帖（或 thread 第一条），别放评论区。回复曝光既不入门槛
+   也不计收益。
+6. 配图必须自己做的。网上下载的游戏截图 + 自写故事，12 月已经有人因此
+   被停收益。现有 5 张卡片是自制 HTML 渲染图，可用，但内容还是 v0.6.1
+   旧版，发之前要同步到 v0.9.17（见文末配图建议）。
+7. 持续发，别指望一条爆款。门槛是滚动 90 天 50 万合格曝光，把这条做成
+   「边做边发」的系列更现实，也更像真人。
 
 
-【Personal tone · English】
+============================================================
+【英文主帖 · 推荐作为第一条发出去】
+============================================================
+I've been building a tiny browser panel for myself while playing Suncrown —
+mostly to stop doing the same few clicks over and over.
 
-Got tired of the same three clicks in Suncrown — repairing walls, sending miners, holding space at night — so I wrote a little browser panel to save myself the typing.
+It started with three: repair the wall only when it drops below 60%, hold
+Space after dark, and tap K when the miners are ready. It's grown to six now
+(daytime gathering, castle upgrades, dismissing routine notices), each with
+its own switch. I cut the target-picker and "smart detect" stuff early on —
+turns out I never used them.
 
-It does exactly three things now:
-- repairs the wall only when it drops below 60%
-- holds Space when night falls, releases it at dawn
-- taps K when the miners are ready to go
+The part I actually enjoyed: digging into the game's own data. Melee weapons
+only reach 2–3.6m, while bows, crossbows and staffs hit 11–16m. The hero never
+repositions, so standing far back means enemies die before they get close —
+less damage, fewer wall repairs. Crossbow tops out at 16m, but any bow is fine
+early on.
 
-Each has its own toggle, plus Select All / Clear All in the toolbar. Cut the target picker and auto-detect stuff — turned out I never needed them.
+Then a bug that drove me nuts: switch tabs, come back, and the panel looked
+like it was running but did nothing. The game clears its own key state on
+blur while my panel still thought Space was held. Re-syncs within a second now.
 
-One thing I learned: pick a ranged weapon. Dug into the game data — melee only hits within 2~3.6m, while bows/crossbows/staffs reach 11~16m. The hero never repositions itself, so standing further back means enemies die before they get close, with less damage taken and fewer wall repairs. Crossbow reaches farthest at 16m, but any bow is fine early on.
+Also added a Diagnostics view — when a task skips, it tells you why (button
+disabled, text didn't match, threshold not met) instead of leaving you guessing.
+And a language toggle, because why not.
 
-The annoying part was this: every time I switched tabs and came back, the panel looked like it was still running but nothing happened. Turns out the game clears its own key state on blur, while my panel still thought Space was held down. Fixed it with auto re-sync — now it recovers within a second instead of making me stop and restart.
+Chrome / Edge, load the unpacked folder. Sharing it as a build-in-public log —
+still tinkering with it.
 
-Also added two quality-of-life things: state now syncs across tabs (the popup controls them all at once), and there's a Diagnostics view that tells you exactly why a task skipped — button disabled, text mismatch, threshold not met — no more guessing.
+(Your account, your call. Don't set the interval too low.)
 
-Works on Chrome / Edge. Load the unpacked folder and you're set.
-
-(Your account, your call — and don't set the interval too low.)
-
-#ChromeExtension #SideProject #WebDev
-
-
-【改动说明 · 为了发布更安全】
-
-1. 去掉了 #Suncrown 标签：用游戏名做话题标签，等于主动把推文送到游戏方的搜索里。
-2. "挂机"全部换成中性说法（省点手 / 帮忙按住 / 武器尽量选远程）：挂机 + 自动化工具的组合最容易被举报，改成描述具体动作更安全。
-3. 删掉"自动化"三个字和"账号风险自负"这种正式免责措辞，改成"（自己的号自己负责）"——表达同样的意思，但不自我定性为"自动化工具"。
-4. 英文版去掉 AFK、automation、use at your own risk 这类词。
-5. "自动战斗"从未出现在文案里，继续保持——这是最容易被认定"绕过付费功能"的说法。
-
-
-【为什么这样写更像个人】
-
-1. 第一人称开场，先说"我为什么做"，而不是"这是什么产品"。
-2. 讲一个具体的踩坑过程（切窗口回来不动），比堆功能参数更像真人分享；这也是整条推最有记忆点的部分。
-3. 少用"开箱即用 / 强大 / 高效 / 一键"这类宣传词，用"就三个东西""挺烦的坑"这种口语。
-4. 句子短一点，括号当顺口补充用，像聊天不像说明书。
-5. 风险提示放在结尾括号里，语气轻一点，比正式免责声明自然。
-6. 标签别堆太多，2~3 个够；#折腾记录 这类比 #Automation 更像个人账号。
-
-配图建议：1-cover + 2-features + 5-tips + 4-stability 四张图，安装步骤那张可省——真人发推很少把说明书全文贴出来。武器技巧这张图有具体数字，也是个人经验分享的好素材。
+#buildinpublic #ChromeExtension #WebDev
 
 
-【发布顺序】
-1-cover.png → 2-features.png → 5-tips.png → 4-stability.png（四图版，推荐个人口吻）
-若要完整教程，再加 3-install.png 放第三张。
+============================================================
+【中文详细版 · 备用，做 thread 或想写细一点时再用；日常发布用开头定稿】
+============================================================
+边玩 Suncrown 边给自己写了个小面板，主要是那几下重复操作实在不想再点了。
+
+最开始就三个：围墙低于 60% 才修、天黑帮忙按住空格、矿工就绪按一下 K。
+现在加到六个（白天采集、自动升城堡、关普通通知），每项独立开关。点选
+目标、自动识别那些花活早期就砍了——用了几次发现自己根本不用。
+
+最有意思的是翻游戏数据那次：近战只能打 2~3.6 米，弓弩法杖能打到 11~16 米。
+英雄不会自己走位，站远点怪还没近身就死了，主角少挨打、墙也少修。弩最远
+16 米，前期有弓就够。
+
+还有个坑得挺久：切出去再回来，面板看着在跑其实不动了。游戏失焦会清掉
+自己的按键状态，我这边还以为空格一直按着。现在一秒内自动重同步。
+
+后来加了「诊断」：任务跳过会写清楚原因——按钮没亮、文本没匹配、数值
+没达标，不用猜。顺手加了个中英切换。
+
+Chrome / Edge 都能用，加载扩展目录即可。当开发日志发出来，还在继续改。
+
+（自己的号自己负责，别把间隔调太狠。）
+
+#独立开发 #Chrome扩展 #前端
+
+
+============================================================
+【改动说明 · 为了拿收益更安全】
+============================================================
+1. 不用 #Suncrown 等游戏名标签：等于主动把推文送进游戏方的搜索。
+2. 不用 AFK / automation / bot / 挂机 等词：新规把自动化工具发布、机器人
+   列为违规。全文用「面板 / 省点手 / 帮忙按住 / tiny panel」描述动作。
+3. 不写「点赞转发关注收藏」——12 月封禁潮里最常见的违规。
+4. 不写「账号风险自负 / use at your own risk」这种正式免责，改成结尾括号
+   「自己的号自己负责」，表达同样意思但不自我定性。
+5. 不写「自动战斗 / 绕过付费功能」这类说法，一次都没出现，继续保持。
+6. 不写「怎么在 X 赚钱 / 收益技巧」——纯变现教学本身不计收益。
+7. 英文为主线、中文作补充：合格曝光看的是 Premium 观众，开发者英文圈
+   订阅比例更高。
+
+【为什么这样写更像真人、也更像「原创」】
+1. 第一人称开场，先说「我为什么做」，不是「这是什么产品」。
+2. 两个具体细节撑起原创性：翻数据得到的射程数字、失焦 bug 的排查。这是
+   X 明确认可的原创作法（观点 + 分析 + 自己做过的事）。
+3. 功能只说结论和取舍（砍掉点选识别），不堆参数，像聊天不像说明书。
+4. 句短、括号当顺口补充，结尾风险提示语气轻。
+5. 标签 2~3 个，用开发者向标签，符合「边做边发」的受众。
+6. 把「边做边发」写进正文，为后续连载铺路——门槛靠 90 天累积。
+
+【配图 · 已重制完成，直接可用】
+- 成品图在 images/ 目录，均为中文 v0.9.17：
+  X-1-cover.png（封面） / X-5-tips.png（武器射程） /
+  X-2-features.png（六功能） / X-4-stability.png（踩坑与稳定性）
+- 英文版配图留档在 images/en/ 的卡片渲染（源文件 cards/en/），想换回英文可用。
+- 当前源文件在 cards/：1-cover / 5-tips / 2-features / 4-stability .html，
+  改文案后可用 Chrome 重新渲染：
+  chrome --headless=new --disable-gpu --window-size=1200,675 \
+    --screenshot="...\images\X-xxx.png" "...\cards\xxx.html"
+- 隐私：封面用 screenshot_masked.jpg（游戏 ID 已打码），且裁剪区只显示
+  右侧面板；原图 screenshot.jpg 未改动，仅作留档，不要用于发布。
+- 3-install 安装图可省，真人发推很少贴说明书全文。
+- 不要用网上下载的游戏截图——12 月有创作者因此被暂停收益。
+
+【发布与运营】
+1. 你已订阅 X Premium：还需确认 500 认证粉丝、90 天 50 万认证主页曝光、
+   账号地区在支持名单、Stripe/X Money 收款就绪。缺任一项都拿不到钱。
+2. 正文放主帖，配图跟在主帖下；要做 thread 就把最有料的「射程数据」放
+   第一条。
+3. 之后按「边做边发」的节奏持续更新（每次改版发一条 + 一张自制图），
+   滚动累计合格曝光，别靠单条爆款。
+4. 发后不要在任何地方求赞求转；遇到 Community Note 的帖子不计收益。

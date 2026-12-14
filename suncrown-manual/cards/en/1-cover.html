@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../style.css">
+<style>
+  .cover-grid { display:flex; height:100%; align-items:center; gap:44px; }
+  .left { width:610px; flex:none; }
+  h1 { font-size:64px; }
+  .shot-wrap { flex:1; display:flex; justify-content:flex-end; }
+  .shot {
+    position:relative;
+    width:392px; height:424px; overflow:hidden; border-radius:14px;
+    border:1px solid rgba(16,143,102,.3);
+    box-shadow: 0 18px 46px rgba(30,55,90,.18), 0 0 0 6px rgba(30,60,100,.035);
+    background:#e9eef5;
+  }
+  .shot img { width:1020px; height:auto; display:block; margin-left:-628px; margin-top:-84px; }
+  .shot-title {
+    position:absolute; top:0; left:0; right:0; height:32px; z-index:2;
+    background:#ffffff; border-bottom:1px solid rgba(16,143,102,.3);
+    color:#1d2b3f; font-size:13px; line-height:32px; padding:0 14px;
+    display:flex; justify-content:space-between; align-items:center;
+  }
+  .shot-title span { color:#0e8f66; font-weight:800; }
+  .kicker { font-size:17px; color:#3d7f6a; letter-spacing:.6px; margin-top:22px; }
+  .three { display:flex; gap:10px; margin-top:28px; }
+  .three div { flex:1; border:1px solid rgba(30,60,100,.13); border-radius:10px; padding:13px 12px; background:rgba(255,255,255,.85); }
+  .three b { display:block; font-size:17px; color:#16243a; }
+  .three span { display:block; font-size:12px; color:#6b7d95; margin-top:4px; line-height:1.5; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="cover-grid">
+    <div class="left">
+      <span class="tag"><span class="pip"></span> Chrome / Edge · v0.9.17 · EN / 中文</span>
+      <h1>Suncrown<br><em>Assistant</em></h1>
+      <div class="kicker">A small in-game panel I built for myself — six switches, each its own.</div>
+      <div class="three">
+        <div><b>Repair</b><span>Only when the wall drops below 60%</span></div>
+        <div><b>Night</b><span>Returns at dusk, holds Space after dark</span></div>
+        <div><b>+ 4 more</b><span>Miners · gather · upgrades · notices</span></div>
+      </div>
+    </div>
+    <div class="shot-wrap"><div class="shot"><div class="shot-title">Suncrown Assistant <span>v0.9.17</span></div><img src="../../images/screenshot_masked.jpg" alt="panel"></div></div>
+  </div>
+  <div class="footer">
+    <span class="brand">SUNCROWN · IN-GAME PANEL</span>
+    <div class="badges"><span class="badge">No game files touched</span><span class="badge">Runs locally</span><span class="badge">Built in public</span></div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../style.css">
+<style>
+  .card { padding:38px 56px; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr); gap:10px 14px; margin-top:18px; height:400px; }
+  .f {
+    border:1px solid rgba(30,60,100,.13); border-radius:12px;
+    background:linear-gradient(180deg, rgba(255,255,255,.95), rgba(255,255,255,.7));
+    box-shadow: 0 5px 14px rgba(30,55,90,.05);
+    padding:12px 15px;
+  }
+  .f .ico { font-size:22px; line-height:1; }
+  .f h3 { font-size:17px; margin-top:6px; color:#16243a; }
+  .f .rule { font-size:12px; color:#0e8f66; margin-top:5px; font-weight:800; }
+  .f p { font-size:12.5px; line-height:1.45; color:#52647c; margin-top:7px; }
+  .f .meta { margin-top:8px; font-size:11px; color:#6b7d95; border-top:1px solid rgba(30,60,100,.1); padding-top:6px; }
+  .warn { margin-top:14px; display:flex; gap:10px; align-items:center; font-size:12.5px; color:#9a6314; background:rgba(245,170,50,.1); border:1px solid rgba(220,150,30,.28); border-radius:9px; padding:9px 16px; }
+  .footer { bottom:26px; padding-top:12px; font-size:14px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="sec-title">Six switches, each on its own</div>
+  <div class="sec-desc">No target-picking, no "smart detect" — I cut those early. I never used them.</div>
+  <div class="cards">
+    <div class="f">
+      <div class="ico">🛡️</div>
+      <h3>Wall repair</h3>
+      <div class="rule">Only below 60% health</div>
+      <p>Reads the current/max value on the Repair button and clicks only under the threshold — no wasted clicks at full health.</p>
+      <div class="meta">Default 2000ms · only when button is live</div>
+    </div>
+    <div class="f">
+      <div class="ico">🌙</div>
+      <h3>Night attack</h3>
+      <div class="rule">Dusk notice → hold Space</div>
+      <p>On the game's dusk cue it walks back through the south gate, guards the north side, then holds Space once it's dark. Releases at dawn.</p>
+      <div class="meta">Dusk-triggered · auto re-sync on blur</div>
+    </div>
+    <div class="f">
+      <div class="ico">⛏️</div>
+      <h3>Miners</h3>
+      <div class="rule">Checks in camp at start of day</div>
+      <p>Verifies miner state in camp before dispatching; confirms the game's button changed before counting. Never toggles back and forth.</p>
+      <div class="meta">Single keypress · confirm before counting</div>
+    </div>
+    <div class="f">
+      <div class="ico">🌾</div>
+      <h3>Daytime gathering</h3>
+      <div class="rule">Gems &amp; crates first</div>
+      <p>Scans outside the wall toward the north, restocks wood and stone when low, and heads back on the dusk cue.</p>
+      <div class="meta">Off by default · tunable stock floors</div>
+    </div>
+    <div class="f">
+      <div class="ico">🏰</div>
+      <h3>Castle upgrades</h3>
+      <div class="rule">Uses the in-game level to confirm</div>
+      <p>Upgrades in camp with materials shown by the game. Confirms by the HUD level — one request per level, no duplicate submissions.</p>
+      <div class="meta">Off by default · higher levels cost gems</div>
+    </div>
+    <div class="f">
+      <div class="ico">🔕</div>
+      <h3>Dismiss notices</h3>
+      <div class="rule">Tutorials, welcome, updates</div>
+      <p>Closes routine notices by matching the game's own confirm buttons. Dialogs that need a player choice are left alone.</p>
+      <div class="meta">On by default · never touches choices</div>
+    </div>
+  </div>
+  <div class="warn"><span>✅</span><span>Select all / Clear all in the toolbar. Diagnostics tells you why a task ran or skipped — button disabled, text mismatch, threshold not met.</span></div>
+  <div class="footer"><span class="brand">SUNCROWN · SIX TASKS</span><span class="badge">Each independently switchable</span></div>
+</div>
+</body>
+</html>

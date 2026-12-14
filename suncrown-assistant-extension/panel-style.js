@@ -8,6 +8,7 @@ SCA_PANEL_STYLE.replaceSync(String.raw`
   right: 18px;
   z-index: 2147483000;
   width: 292px;
+  max-width: calc(100vw - 36px);
   max-height: calc(100vh - 130px);
   display: flex;
   flex-direction: column;
@@ -29,6 +30,47 @@ SCA_PANEL_STYLE.replaceSync(String.raw`
   display: none;
 }
 
+/* 仅在折叠状态下，在标题栏显示开始/停止按钮 */
+.sca-head-run {
+  display: none;
+  flex: none;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.sca-panel.sca-collapsed .sca-head-run {
+  display: inline-block;
+}
+
+.sca-mini {
+  position: fixed;
+  top: 96px;
+  right: 18px;
+  z-index: 2147483000;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: rgba(20, 24, 28, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+  color: #f2f4f6;
+  font: 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  user-select: none;
+}
+
+.sca-panel.sca-hidden ~ .sca-mini {
+  display: flex;
+}
+
+.sca-mini-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: move;
+}
+
 .sca-head {
   display: flex;
   align-items: center;
@@ -43,10 +85,10 @@ SCA_PANEL_STYLE.replaceSync(String.raw`
   font-weight: 600;
   font-size: 13px;
   flex: 1;
-  white-space: nowrap;
 }
 
 .sca-dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -60,6 +102,7 @@ SCA_PANEL_STYLE.replaceSync(String.raw`
 }
 
 .sca-icon-btn {
+  flex: none;
   width: 24px;
   height: 24px;
   display: inline-flex;
@@ -76,6 +119,11 @@ SCA_PANEL_STYLE.replaceSync(String.raw`
 
 .sca-icon-btn:hover {
   background: rgba(255, 255, 255, 0.14);
+}
+
+.sca-language {
+  width: auto;
+  padding: 0 6px;
 }
 
 .sca-body {
@@ -161,7 +209,7 @@ SCA_PANEL_STYLE.replaceSync(String.raw`
 
 .sca-diag-row {
   display: grid;
-  grid-template-columns: 54px 28px minmax(0, 1fr);
+  grid-template-columns: 54px max-content minmax(0, 1fr);
   gap: 2px 5px;
   padding: 4px 2px;
   font-size: 11px;
@@ -173,7 +221,7 @@ SCA_PANEL_STYLE.replaceSync(String.raw`
 .sca-diag-time { color: #7d8894; }
 .sca-diag-label { font-weight: 600; }
 .sca-diag-name { color: #d6dde5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sca-diag-reason { grid-column: 2 / 4; color: #9aa4ae; word-break: break-all; }
+.sca-diag-reason { grid-column: 2 / 4; color: #9aa4ae; overflow-wrap: anywhere; }
 
 .sca-diag-hit .sca-diag-label { color: #4cc38a; }
 .sca-diag-skip .sca-diag-label { color: #e5a63a; }

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../style.css">
+<style>
+  .cols { display:flex; gap:34px; margin-top:26px; height:390px; }
+  .left { width:430px; flex:none; display:flex; flex-direction:column; gap:14px; }
+  .tip {
+    border:1px solid rgba(30,60,100,.13); border-radius:12px; padding:16px 18px;
+    background:rgba(255,255,255,.85); box-shadow:0 6px 18px rgba(30,55,90,.05);
+  }
+  .tip h3 { font-size:18px; color:#16243a; }
+  .tip p { font-size:14px; color:#52647c; line-height:1.65; margin-top:6px; }
+  .tip .hl { color:#0e8f66; font-weight:800; }
+  .right { flex:1; border:1px solid rgba(30,60,100,.13); border-radius:14px; background:rgba(255,255,255,.9); padding:22px 24px; box-shadow:0 8px 22px rgba(30,55,90,.05); }
+  .right h3 { font-size:17px; color:#16243a; margin-bottom:6px; }
+  .right .cap { font-size:12px; color:#7b8ca3; margin-bottom:20px; }
+  .bar-row { display:flex; align-items:center; gap:12px; margin-bottom:15px; }
+  .bar-row .lbl { width:74px; flex:none; font-size:14px; color:#43556f; font-weight:700; }
+  .bar-track { flex:1; height:26px; background:rgba(30,60,100,.06); border-radius:6px; overflow:hidden; }
+  .bar-fill { height:100%; border-radius:6px; display:flex; align-items:center; justify-content:flex-end; padding-right:9px; color:#fff; font-size:13px; font-weight:800; }
+  .melee { background:linear-gradient(90deg,#9fb0c8,#7f93ad); }
+  .ranged { background:linear-gradient(90deg,#16a878,#0e8f66); }
+  .axis { display:flex; justify-content:space-between; font-size:12px; color:#93a3b8; padding-left:86px; margin-top:2px; }
+  .note { margin-top:22px; border:1px solid rgba(220,150,30,.3); background:rgba(245,170,50,.09); border-radius:10px; padding:14px 18px; font-size:14px; color:#8a6528; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="sec-title">One number changed how I play</div>
+  <div class="sec-desc">I dug into the game data — the hero never repositions itself, so range is everything.</div>
+  <div class="cols">
+    <div class="left">
+      <div class="tip">
+        <h3>🎯 Range differs 4–7×</h3>
+        <p>Melee only reaches <span class="hl">2–3.6m</span>, while bows, crossbows and staffs hit <span class="hl">11–16m</span>. The hero stands still, so ranged kills enemies before they get close.</p>
+      </div>
+      <div class="tip">
+        <h3>🛡️ Less damage, fewer repairs</h3>
+        <p>Enemies die before closing in. Less pressure on the hero and the wall — nights get calmer.</p>
+      </div>
+      <div class="tip">
+        <h3>⚒️ Check the type when forging</h3>
+        <p>Weapons split into melee / ranged. Before upgrading, look at type and range — favour bows, crossbows and staffs.</p>
+      </div>
+    </div>
+    <div class="right">
+      <h3>Weapon range (from game data)</h3>
+      <div class="cap">Melee reach vs ranged reach, in metres</div>
+      <div class="bar-row"><span class="lbl">Melee</span><div class="bar-track"><div class="bar-fill melee" style="width:22%">2–3.6</div></div></div>
+      <div class="bar-row"><span class="lbl">Sling</span><div class="bar-track"><div class="bar-fill ranged" style="width:69%">11</div></div></div>
+      <div class="bar-row"><span class="lbl">Staff</span><div class="bar-track"><div class="bar-fill ranged" style="width:88%">14</div></div></div>
+      <div class="bar-row"><span class="lbl">Bow</span><div class="bar-track"><div class="bar-fill ranged" style="width:94%">15</div></div></div>
+      <div class="bar-row"><span class="lbl">Crossbow</span><div class="bar-track"><div class="bar-fill ranged" style="width:100%">16</div></div></div>
+      <div class="axis"><span>0</span><span>8</span><span>16 m</span></div>
+      <div class="note">Crossbow reaches farthest (16m) and fires fast; staff has area effects but a slower wind-up. Any bow is fine early on — go ranged later.</div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">SUNCROWN · WEAPON TIP</span><span class="badge">Numbers read from game data</span></div>
+</div>
+</body>
+</html>
