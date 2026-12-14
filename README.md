@@ -26,21 +26,80 @@ A small browser panel for [Suncrown](https://suncrown.tapegame.org/). It adds a 
 - **迷你状态条**：面板隐藏后显示可拖动的状态条，标明运行中/已暂停，并提供开始/停止与重新显示面板的按钮。
 - **中英切换**：一键切换界面语言，偏好保存在本地。
 
-## 安装与使用
+## 安装与使用（本地桌面）
 
-整个流程都在浏览器里完成，不会改动游戏文件。
+整个流程都在浏览器里完成，不会改动任何游戏文件。支持 Chrome 与 Edge（Manifest V3）。
 
-1. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），开启「开发者模式」。
-2. 点击「加载已解压的扩展程序」，选择本仓库的 `suncrown-assistant-extension/` 目录。
-3. 登录游戏并进入主界面，右侧会出现可拖动的「Suncrown 面板」。
-4. 勾选需要的功能，点击「开始托管」即可运行。
+### 环境要求
 
-快捷键与操作：
+- Chrome 或 Edge 桌面版（版本支持 Manifest V3，Chrome 88+）。
+- 无需 Node.js、无需构建步骤——扩展是纯静态文件，直接加载目录即可。
+- 一个 Suncrown 游戏账号，且能访问 `https://suncrown.tapegame.org/`。
+
+### 安装步骤
+
+1. 克隆或下载本仓库到本地，记下 `suncrown-assistant-extension/` 目录的完整路径。
+   ```bash
+   git clone <仓库地址>
+   cd suncrown/suncrown-assistant-extension
+   ```
+   （Windows 下可用 `cd` 进入该目录后执行 `cd` 打印绝对路径。）
+2. 在浏览器地址栏打开 `chrome://extensions`（Edge 为 `edge://extensions`）。
+3. 打开右上角的「开发者模式」（Developer mode）开关。
+4. 点击「加载已解压的扩展程序」（Load unpacked），选中 `suncrown-assistant-extension/` 目录。
+5. 扩展出现在列表中，工具栏固定（pin）后方便随时打开弹窗。
+
+### 首次使用
+
+1. 登录并进入游戏主界面，页面右侧会出现可拖动的「Suncrown 面板」。
+2. 通过弹窗或面板勾选需要的功能；可用「全选 / 全清除」一次开关全部。
+3. 点击「开始托管」运行；「诊断」里会实时记录每项任务的执行与跳过原因。
+4. 手动操作游戏、切走标签页或出现验证时会自动暂停，需回到游戏重新点「开始托管」。
+
+### 快捷键与操作
 
 - `Alt + Shift + S`：显示 / 隐藏面板。
-- 面板右上角可折叠；折叠后标题栏直接显示开始/停止按钮。
+- 面板右上角 `−` 可折叠；折叠后标题栏直接显示开始/停止按钮。
+- 面板隐藏后显示可拖动的迷你状态条，标明运行中/已暂停，并带开始/停止与重新显示按钮。
+- 弹窗右上角可切换中英界面语言，偏好保存在本地。
 
-改了代码后不生效？需要两步：在扩展页点击「重新加载」，再到游戏页按 `Ctrl + F5` 强制刷新。内容脚本只在页面加载时注入，只重载扩展时旧页面仍在跑旧代码。
+### 更新与排查
+
+- 拉取新版本后需要在 `chrome://extensions` 点该扩展的「重新加载」，再到游戏页按 `Ctrl + F5` 强制刷新。内容脚本只在页面加载时注入，只重载扩展时旧页面仍在跑旧代码。
+- 面板显示「扩展已重载，请刷新游戏页面」时，按上面的强制刷新即可恢复。
+- 版本号以 `suncrown-assistant-extension/manifest.json` 为准，面板从清单读取版本。
+
+## 服务器端部署（可选）
+
+`deploy/` 提供在一台带图形桌面的 Linux 服务器上常驻运行游戏页面并加载扩展的示例，便于远程查看。以下路径与账号需按实际环境调整。
+
+1. 把扩展放到服务器上的目标目录（脚本默认 `/home/ubuntu/suncrown-assistant-extension`）。
+2. 编辑 `deploy/start-chrome-suncrown.sh`，按实际修改 `CHROME`、`EXT`、`PROFILE`、`URL` 以及 `DISPLAY` / `XDG_RUNTIME_DIR` / `XAUTHORITY` 等图形会话环境变量。
+3. 赋予执行权限并试运行：
+   ```bash
+   chmod +x /home/ubuntu/start-chrome-suncrown.sh
+   /home/ubuntu/start-chrome-suncrown.sh
+   ```
+   脚本使用独立的用户数据目录启动 Chrome，加载扩展并打开游戏页，同时开启调试端口 `9222`。
+4. 作为 systemd 用户服务常驻（脚本默认路径 `/home/ubuntu/...`）：
+   ```bash
+   mkdir -p ~/.config/systemd/user
+   cp deploy/chrome-suncrown.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now chrome-suncrown.service
+   systemctl --user status chrome-suncrown.service
+   ```
+   服务配置了失败自动重启（5 秒）。
+
+### 通过 CDP 检查页面
+
+`deploy/cdp.mjs` 用 Node.js 通过 Chrome DevTools Protocol 连接调试端口 `9222`，在页面上执行一段 JavaScript 并返回结果（需要 Node 18+ 的原生 `fetch` / `WebSocket`）。
+
+```bash
+node deploy/cdp.mjs "document.body.innerText"
+```
+
+脚本会找到 URL 中含 `suncrown` 的页面并执行表达式；找不到页面时输出 `NO_PAGE`。可用于读取游戏状态、辅助排查，无需人工盯屏。
 
 ## 稳定性与安全
 
