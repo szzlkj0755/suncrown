@@ -22,3 +22,6 @@ node_modules/
 # 浏览器与服务器运行时数据
 *.log
 chrome-profile/
+
+# 未打码原始截图（仅本地留档，不公开）
+suncrown-manual/images/screenshot.jpg
