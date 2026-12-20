@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Chart Demo — Custom Financial Charting</title>
+<style>
+:root{--bg:#0b0e14;--panel:#11161f;--line:#1e2634;--txt:#d6deeb;--dim:#7d8aa0;--up:#26a69a;--dn:#ef5350;--acc:#f0b90b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0}h1 span{color:var(--acc)}
+select,button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+button.on{border-color:var(--acc);color:var(--acc)}
+#status{margin-left:auto;color:var(--dim);font-size:12px}
+#ohlc{padding:8px 16px;color:var(--dim);font-variant-numeric:tabular-nums;min-height:34px}
+#ohlc b{color:var(--txt)}
+canvas{display:block;width:100%}
+footer{padding:10px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+</style></head><body>
+<header>
+<h1>Live Chart <span>Demo</span></h1>
+<select id="sym"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option></select>
+<select id="tf"><option>1m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select>
+<button data-ind="ma" class="on">MA</button><button data-ind="ema">EMA</button>
+<button data-ind="rsi" class="on">RSI</button><button data-ind="macd">MACD</button>
+<span id="status">connecting…</span>
+</header>
+<div id="ohlc">Hover / touch the chart for OHLC values.</div>
+<canvas id="c"></canvas>
+<footer>Real-time candlesticks via public Binance WebSocket (no API key), MA/EMA/RSI/MACD, crosshair, multi-timeframe.
+Custom charting available: WebGL rendering, drawing tools, your own data source. Demo data only — not investment advice.</footer>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let bars=[],ws=null,hover=-1,show={ma:true,ema:false,rsi:true,macd:false};
+const $=id=>document.getElementById(id);
+function synth(){ // offline fallback so the demo never shows a blank screen
+  bars=[];let p=90000;const now=Date.now();
+  for(let i=300;i>0;i--){const o=p;p*=1+(Math.random()-.495)*.006;
+    bars.push({t:now-i*9e5,o,h:Math.max(o,p)*1.0015,l:Math.min(o,p)*.9985,c:p,v:Math.random()*100});}
+  $('status').textContent='offline demo data (live feed unreachable)';
+}
+async function load(){
+  const s=$('sym').value,tf=$('tf').value;
+  try{
+    const r=await fetch(`https://api.binance.com/api/v3/klines?symbol=${s}&interval=${tf}&limit=300`);
+    if(!r.ok)throw 0;
+    bars=(await r.json()).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
+    $('status').textContent='live · '+s+' '+tf;
+  }catch(e){synth();}
+  connect();draw();
+}
+function connect(){
+  if(ws)ws.close();
+  const s=$('sym').value.toLowerCase(),tf=$('tf').value;
+  try{ws=new WebSocket(`wss://stream.binance.com:9443/ws/${s}@kline_${tf}`);}catch(e){return;}
+  ws.onmessage=m=>{const k=JSON.parse(m.data).k;if(!k)return;
+    const b={t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v};
+    if(bars.length&&bars[bars.length-1].t===b.t)bars[bars.length-1]=b;else{bars.push(b);bars=bars.slice(-300);}
+    draw();};
+  ws.onclose=()=>setTimeout(()=>{if(ws&&ws.readyState>1)connect();},3000);
+}
+const ma=(n)=>bars.map((b,i)=>i<n-1?null:bars.slice(i-n+1,i+1).reduce((a,x)=>a+x.c,0)/n);
+function ema(n){const k=2/(n+1);let e=bars[0].c;return bars.map(b=>e=b.c*k+e*(1-k));}
+function rsi(n=14){let g=0,l=0;const out=bars.map(()=>null);
+  for(let i=1;i<bars.length;i++){const d=bars[i].c-bars[i-1].c;
+    if(i<=n){g+=Math.max(d,0)/n;l+=Math.max(-d,0)/n;}
+    else{g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n;}
+    if(i>=n)out[i]=l===0?100:100-100/(1+g/l);}return out;}
+function macd(){const f=ema(12),s=ema(26),m=bars.map((_,i)=>f[i]-s[i]);
+  let sig=m[0];const sg=m.map(v=>sig=v*.2+sig*.8);
+  return{m,sg,h:m.map((v,i)=>v-sg[i])};}
+function line(vals,x,y,col){ctx.strokeStyle=col;ctx.lineWidth=1.2;ctx.beginPath();let st=false;
+  vals.forEach((v,i)=>{if(v==null){st=false;return;}const px=x(i),py=y(v);
+    st?ctx.lineTo(px,py):ctx.moveTo(px,py);st=true;});ctx.stroke();}
+function draw(){
+  const W=cv.clientWidth,H=Math.max(420,innerHeight-190),dpr=devicePixelRatio||1;
+  cv.style.height=H+'px';cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);if(!bars.length)return;
+  const sub=(show.rsi?70:0)+(show.macd?70:0),ph=H-sub-24,pw=W-70;
+  let hi=-1e18,lo=1e18,vmax=0;
+  bars.forEach(b=>{hi=Math.max(hi,b.h);lo=Math.min(lo,b.l);vmax=Math.max(vmax,b.v);});
+  const pad=(hi-lo)*.06;hi+=pad;lo-=pad;
+  const x=i=>8+(i+.5)*pw/bars.length,y=v=>8+(hi-v)/(hi-lo)*ph,bw=Math.max(1,pw/bars.length*.65);
+  ctx.font='11px system-ui';ctx.fillStyle='#7d8aa0';
+  for(let g=0;g<=4;g++){const v=lo+(hi-lo)*g/4,py=y(v);
+    ctx.strokeStyle='#1e2634';ctx.beginPath();ctx.moveTo(8,py);ctx.lineTo(8+pw,py);ctx.stroke();
+    ctx.fillText(v.toLocaleString(undefined,{maximumFractionDigits:2}),12+pw,py+3);}
+  bars.forEach((b,i)=>{const up=b.c>=b.o,col=up?'#26a69a':'#ef5350';ctx.strokeStyle=col;ctx.fillStyle=col;
+    ctx.beginPath();ctx.moveTo(x(i),y(b.h));ctx.lineTo(x(i),y(b.l));ctx.stroke();
+    const t=y(Math.max(b.o,b.c)),bt=y(Math.min(b.o,b.c));
+    ctx.fillRect(x(i)-bw/2,t,bw,Math.max(1,bt-t));
+    ctx.globalAlpha=.35;const vh=b.v/vmax*ph*.14;ctx.fillRect(x(i)-bw/2,8+ph-vh,bw,vh);ctx.globalAlpha=1;});
+  if(show.ma){line(ma(7),x,y,'#f0b90b');line(ma(25),x,y,'#42a5f5');line(ma(99),x,y,'#ab47bc');}
+  if(show.ema){line(ema(12),x,y,'#ffa726');line(ema(26),x,y,'#66bb6a');}
+  let top=8+ph+6;
+  const pane=(label,vals,min,max,col)=>{ctx.fillStyle='#7d8aa0';ctx.fillText(label,10,top+10);
+    const yy=v=>top+64-(v-min)/(max-min)*58;
+    ctx.strokeStyle='#1e2634';ctx.strokeRect(8,top,pw,64);
+    if(Array.isArray(vals[0]))vals.forEach(([v,c])=>line(v,x,yy,c));else line(vals,x,yy,col);
+    top+=70;};
+  if(show.rsi)pane('RSI 14',rsi(),0,100,'#42a5f5');
+  if(show.macd){const{m,sg,h}=macd(),mx=Math.max(...h.map(Math.abs),1e-9);
+    pane('MACD',[[m,'#42a5f5'],[sg,'#ffa726']],-mx*1.4,mx*1.4);}
+  if(hover>=0&&bars[hover]){const b=bars[hover];
+    ctx.strokeStyle='#7d8aa0';ctx.setLineDash([4,4]);
+    ctx.beginPath();ctx.moveTo(x(hover),8);ctx.lineTo(x(hover),8+ph);ctx.stroke();ctx.setLineDash([]);
+    const ch=((b.c/b.o-1)*100).toFixed(2);
+    $('ohlc').innerHTML=`<b>${new Date(b.t).toLocaleString()}</b> O ${b.o} H ${b.h} L ${b.l} C <b>${b.c}</b> (${ch}%) Vol ${b.v.toFixed(1)}`;}
+}
+cv.addEventListener('pointermove',e=>{const r=cv.getBoundingClientRect();
+  hover=Math.floor((e.clientX-r.left-8)/((r.width-70)/bars.length));draw();});
+cv.addEventListener('pointerleave',()=>{hover=-1;draw();});
+document.querySelectorAll('[data-ind]').forEach(b=>b.onclick=()=>{
+  show[b.dataset.ind]=!show[b.dataset.ind];b.classList.toggle('on',show[b.dataset.ind]);draw();});
+$('sym').onchange=load;$('tf').onchange=load;addEventListener('resize',draw);
+load();
+</script></body></html>
